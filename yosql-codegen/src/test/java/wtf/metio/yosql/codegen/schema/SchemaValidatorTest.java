@@ -359,6 +359,50 @@ class SchemaValidatorTest {
                     .validate(List.of(statement("select id, slug from tenant", intoRecord()))));
         }
 
+        @Test
+        @DisplayName("a not null column on the nullable side of an outer join cannot be a primitive")
+        void shouldFailOnPrimitiveAcrossALeftJoin() {
+            write("Row", """
+                    package com.example.domain;
+
+                    public record Row(long id, int age) {
+                    }
+                    """);
+
+            final var exception = assertThrows(SchemaMismatchException.class, () ->
+                    leftJoinValidator().validate(List.of(leftJoin())));
+
+            assertTrue(exception.getMessage().contains("component 'age' is int"), exception.getMessage());
+        }
+
+        @Test
+        @DisplayName("a boxed component accepts the nulls an outer join adds")
+        void shouldAcceptBoxedComponentAcrossALeftJoin() {
+            write("Row", """
+                    package com.example.domain;
+
+                    public record Row(long id, Integer age) {
+                    }
+                    """);
+
+            assertDoesNotThrow(() -> leftJoinValidator().validate(List.of(leftJoin())));
+        }
+
+        private SchemaValidator leftJoinValidator() {
+            return validator(SchemaValidation.ERROR,
+                    "create table customers (id bigint primary key, age int not null)",
+                    "create table orders (id bigint primary key, customer_id bigint)");
+        }
+
+        private SqlStatement leftJoin() {
+            return statement(
+                    "select o.id, c.age from orders o left join customers c on c.id = o.customer_id",
+                    SqlConfiguration.builder()
+                            .setName("findOrders")
+                            .setResultRowType("com.example.domain.Row")
+                            .build());
+        }
+
     }
 
     @Nested

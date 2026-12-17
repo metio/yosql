@@ -139,6 +139,90 @@ class SchemaRecordsTest {
                             "c.id is the customers id, whatever orders declares under that name"));
         }
 
+        @Nested
+        @DisplayName("across an outer join")
+        class OuterJoins {
+
+            private static final String ORDERS = """
+                    create table orders (id bigint primary key, customer_id bigint, total int not null)""";
+
+            private static final String CUSTOMERS = """
+                    create table customers (id bigint primary key, age int not null)""";
+
+            private String typeOf(final String sql, final int component) {
+                return records(ORDERS, CUSTOMERS)
+                        .shapeOf(TENANT, statement(sql))
+                        .orElseThrow()
+                        .components().get(component).type().toString();
+            }
+
+            @Test
+            @DisplayName("a not null column of the table a left join adds can still read as null")
+            void shouldBoxTheRightSideOfALeftJoin() {
+                final var sql = "select o.id, c.age from orders o left join customers c on c.id = o.customer_id";
+
+                assertAll(
+                        () -> assertEquals("long", typeOf(sql, 0), "every row has an order"),
+                        () -> assertEquals("java.lang.Integer", typeOf(sql, 1),
+                                "an order without a customer has a null age"));
+            }
+
+            @Test
+            @DisplayName("the outer keyword changes nothing about which side can be null")
+            void shouldBoxTheRightSideOfALeftOuterJoin() {
+                assertEquals("java.lang.Integer", typeOf(
+                        "select o.id, c.age from orders o left outer join customers c on c.id = o.customer_id", 1));
+            }
+
+            @Test
+            @DisplayName("a right join makes the tables before it the nullable ones")
+            void shouldBoxTheLeftSideOfARightJoin() {
+                final var sql = "select o.total, c.age from orders o right join customers c on c.id = o.customer_id";
+
+                assertAll(
+                        () -> assertEquals("java.lang.Integer", typeOf(sql, 0),
+                                "a customer without an order has a null total"),
+                        () -> assertEquals("int", typeOf(sql, 1), "every row has a customer"));
+            }
+
+            @Test
+            @DisplayName("a full join makes both sides nullable")
+            void shouldBoxBothSidesOfAFullJoin() {
+                final var sql = "select o.total, c.age from orders o full outer join customers c on c.id = o.customer_id";
+
+                assertAll(
+                        () -> assertEquals("java.lang.Integer", typeOf(sql, 0)),
+                        () -> assertEquals("java.lang.Integer", typeOf(sql, 1)));
+            }
+
+            @Test
+            @DisplayName("an unqualified column is nullable when its table is")
+            void shouldBoxUnqualifiedColumns() {
+                assertEquals("java.lang.Integer", typeOf(
+                        "select total, age from orders left join customers on customers.id = orders.customer_id", 1));
+            }
+
+            @Test
+            @DisplayName("an inner join leaves not null columns primitive")
+            void shouldKeepInnerJoinsPrimitive() {
+                assertEquals("int", typeOf(
+                        "select o.id, c.age from orders o join customers c on c.id = o.customer_id", 1));
+            }
+
+            @Test
+            @DisplayName("joining a table to itself, only the reference on the nullable side is boxed")
+            void shouldTellSelfJoinReferencesApart() {
+                final var sql = """
+                        select c.age, r.age as referrer_age
+                        from customers c left join customers r on r.id = c.id""";
+
+                assertAll(
+                        () -> assertEquals("int", typeOf(sql, 0)),
+                        () -> assertEquals("java.lang.Integer", typeOf(sql, 1)));
+            }
+
+        }
+
         @Test
         @DisplayName("a star selects everything the table declares")
         void shouldExpandAStar() {
