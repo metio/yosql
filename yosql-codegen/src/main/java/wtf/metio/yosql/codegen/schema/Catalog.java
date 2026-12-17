@@ -211,6 +211,22 @@ public final class Catalog {
                 .findFirst();
     }
 
+    /**
+     * The column a statement reads, as the statement reads it: its declaration, made nullable when
+     * an outer join can leave its table without a row.
+     *
+     * @param column the column as the statement writes it, qualified or not
+     * @param scope  what the statement reads from
+     */
+    public Optional<Column> column(final String column, final TableScope scope) {
+        final var dot = column.lastIndexOf('.');
+        final var name = dot < 0 ? column : column.substring(dot + 1);
+        return declaringTable(column, scope).flatMap(table -> table.column(name)
+                .map(declared -> !declared.nullable() && scope.nullableThroughJoin(column, table.name())
+                        ? new Column(declared.name(), declared.sqlType(), true)
+                        : declared));
+    }
+
     public boolean isEmpty() {
         return tables.isEmpty();
     }
