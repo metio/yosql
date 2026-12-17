@@ -34,11 +34,25 @@ class StaleOutputTest {
     @TempDir
     Path output;
 
+    @TempDir
+    Path project;
+
     private DefaultTypeWriter writer() {
+        return writer(project.resolve("src/main/yosql"), OrchestrationObjectMother.executionErrors());
+    }
+
+    private DefaultTypeWriter writer(final Path input) {
+        return writer(input, OrchestrationObjectMother.executionErrors());
+    }
+
+    private DefaultTypeWriter writer(final Path input, final ExecutionErrors errors) {
         return new DefaultTypeWriter(
                 LoggingObjectMother.logger(),
-                FilesConfiguration.builder().setOutputBaseDirectory(output).build(),
-                OrchestrationObjectMother.executionErrors());
+                FilesConfiguration.builder()
+                        .setInputBaseDirectory(input)
+                        .setOutputBaseDirectory(output)
+                        .build(),
+                errors);
     }
 
     private static PackagedTypeSpec type(final String name) {
@@ -74,6 +88,76 @@ class StaleOutputTest {
                         "what this run wrote stays"),
                 () -> Assertions.assertFalse(Files.exists(fileFor("AccountRepository")),
                         "a repository nothing generates any more would otherwise keep compiling"));
+    }
+
+    @Test
+    @DisplayName("is left alone when another configuration wrote it into the same directory")
+    void keepsWhatAnotherConfigurationWrote() {
+        // Two Maven executions with their own input directories and the default output directory,
+        // as the documentation of multiple executions shows them.
+        final var reactive = writer(project.resolve("src/main/database/reactive"));
+        reactive.writeType(type("ReactiveRepository"));
+        reactive.removeStaleOutput();
+
+        final var synchronous = writer(project.resolve("src/main/database/synchronous"));
+        synchronous.writeType(type("SynchronousRepository"));
+        synchronous.removeStaleOutput();
+
+        Assertions.assertAll(
+                () -> Assertions.assertTrue(Files.isRegularFile(fileFor("SynchronousRepository")),
+                        "what this run wrote stays"),
+                () -> Assertions.assertTrue(Files.isRegularFile(fileFor("ReactiveRepository")),
+                        "a repository the other execution generated is not stale output of this one"));
+    }
+
+    @Test
+    @DisplayName("is still removed when another configuration shares the directory")
+    void removesOwnStaleOutputBesideAnotherConfiguration() {
+        final var reactiveInput = project.resolve("src/main/database/reactive");
+        final var synchronousInput = project.resolve("src/main/database/synchronous");
+
+        final var reactive = writer(reactiveInput);
+        reactive.writeType(type("ReactiveRepository"));
+        reactive.writeType(type("LegacyRepository"));
+        reactive.removeStaleOutput();
+        final var synchronous = writer(synchronousInput);
+        synchronous.writeType(type("SynchronousRepository"));
+        synchronous.removeStaleOutput();
+
+        // The next build of the reactive execution, whose legacy statements were deleted.
+        final var again = writer(reactiveInput);
+        again.writeType(type("ReactiveRepository"));
+        again.removeStaleOutput();
+
+        Assertions.assertAll(
+                () -> Assertions.assertTrue(Files.isRegularFile(fileFor("ReactiveRepository"))),
+                () -> Assertions.assertTrue(Files.isRegularFile(fileFor("SynchronousRepository")),
+                        "the other execution's output is still not this one's to remove"),
+                () -> Assertions.assertFalse(Files.exists(fileFor("LegacyRepository")),
+                        "what this execution no longer generates is removed all the same"));
+    }
+
+    @Test
+    @DisplayName("is left alone when somebody replaced it with their own file")
+    void keepsAFileThatReplacedGeneratedOutput() throws IOException {
+        final var first = writer();
+        first.writeType(type("TenantRepository"));
+        first.writeType(type("AccountRepository"));
+        first.removeStaleOutput();
+
+        Files.writeString(fileFor("AccountRepository"), """
+                package com.example.persistence;
+
+                public class AccountRepository {
+                }
+                """, StandardCharsets.UTF_8);
+
+        final var second = writer();
+        second.writeType(type("TenantRepository"));
+        second.removeStaleOutput();
+
+        Assertions.assertTrue(Files.isRegularFile(fileFor("AccountRepository")),
+                "the record of an earlier run says where a file was, not who wrote what is there now");
     }
 
     @Test
@@ -134,10 +218,7 @@ class StaleOutputTest {
         first.removeStaleOutput();
 
         final var errors = OrchestrationObjectMother.executionErrors();
-        final var second = new DefaultTypeWriter(
-                LoggingObjectMother.logger(),
-                FilesConfiguration.builder().setOutputBaseDirectory(output).build(),
-                errors);
+        final var second = writer(project.resolve("src/main/yosql"), errors);
         second.writeType(type("TenantRepository"));
         second.removeStaleOutput();
 
