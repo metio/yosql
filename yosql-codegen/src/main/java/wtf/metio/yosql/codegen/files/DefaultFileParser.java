@@ -46,13 +46,26 @@ public final class DefaultFileParser implements FileParser {
 
         // Not FOLLOW_LINKS: a symlink pointing at one of its own parents makes the walk
         // never finish, and a build that hangs says less than one that misses a linked directory.
-        try (final var files = Files.walk(source).parallel()) {
-            return files.peek(path -> logger.trace(FileLifecycle.ENCOUNTER_FILE, path))
-                    .filter(Files::isRegularFile)
-                    .filter(path -> path.toString().endsWith(fileConfiguration.sqlFilesSuffix()))
-                    .peek(path -> logger.trace(FileLifecycle.CONSIDER_FILE, path))
-                    .flatMap(statementParser::parse)
-                    .toList();
+        // Without it, a walk does not descend into a start that is itself a link, so the walk
+        // starts at the resolved directory and maps every path back under the configured one,
+        // against which repository names and stale output are computed.
+        try {
+            final var start = source.toRealPath();
+            try (final var files = Files.walk(start)) {
+                // Sorted, because same-named statements merge first-wins: listing order differs
+                // between filesystems, and the generated code must not.
+                final var paths = files
+                        .map(path -> source.resolve(start.relativize(path)))
+                        .peek(path -> logger.trace(FileLifecycle.ENCOUNTER_FILE, path))
+                        .filter(Files::isRegularFile)
+                        .filter(path -> path.toString().endsWith(fileConfiguration.sqlFilesSuffix()))
+                        .sorted()
+                        .toList();
+                return paths.parallelStream()
+                        .peek(path -> logger.trace(FileLifecycle.CONSIDER_FILE, path))
+                        .flatMap(statementParser::parse)
+                        .toList();
+            }
         } catch (final IOException | SecurityException exception) {
             logger.error(ApplicationErrors.READ_FILES_FAILED, exception.getLocalizedMessage());
             errors.add(exception);
