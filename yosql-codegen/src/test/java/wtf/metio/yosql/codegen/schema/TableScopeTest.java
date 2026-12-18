@@ -67,6 +67,38 @@ class TableScopeTest {
         }
 
         @Test
+        @DisplayName("a left join's table can read as null, the table it joins to cannot")
+        void shouldMarkTheTableALeftJoinAdds() {
+            final var scope = TableScope.of("select o.id from orders o left join customers c on c.id = o.customer_id");
+
+            assertAll(
+                    () -> assertTrue(scope.nullableThroughJoin("c.age", "customers")),
+                    () -> assertTrue(scope.nullableThroughJoin("age", "customers")),
+                    () -> assertFalse(scope.nullableThroughJoin("o.id", "orders")),
+                    () -> assertFalse(scope.nullableThroughJoin("id", "orders")));
+        }
+
+        @Test
+        @DisplayName("a right join marks every table joined before it")
+        void shouldMarkTheTablesBeforeARightJoin() {
+            final var scope = TableScope.of("""
+                    select a.id from a join b on b.id = a.id right join c on c.id = b.id""");
+
+            assertAll(
+                    () -> assertTrue(scope.nullableThroughJoin("a.id", "a")),
+                    () -> assertTrue(scope.nullableThroughJoin("b.id", "b")),
+                    () -> assertFalse(scope.nullableThroughJoin("c.id", "c")));
+        }
+
+        @Test
+        @DisplayName("an inner join marks nothing")
+        void shouldMarkNothingForAnInnerJoin() {
+            final var scope = TableScope.of("select o.id from orders o join customers c on c.id = o.customer_id");
+
+            assertTrue(scope.nullable().isEmpty());
+        }
+
+        @Test
         @DisplayName("an update reads from more than the table it writes to")
         void shouldReadUpdateSources() {
             final var scope = TableScope.of("""

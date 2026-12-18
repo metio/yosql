@@ -332,8 +332,7 @@ public final class SchemaValidator {
         if (source.isEmpty()) {
             return Optional.empty();
         }
-        final var columnName = unqualified(source.get());
-        return catalog.declaringTable(source.get(), scope).flatMap(table -> table.column(columnName));
+        return catalog.column(source.get(), scope);
     }
 
     /**

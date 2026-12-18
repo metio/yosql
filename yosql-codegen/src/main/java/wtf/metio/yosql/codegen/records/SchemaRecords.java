@@ -308,11 +308,10 @@ public final class SchemaRecords {
             if (source.isEmpty()) {
                 return Optional.empty();
             }
-            final var columnName = unqualified(source.get());
             // Through the qualifier the select item kept, so that `c.id` reads customers' id rather
-            // than whichever table in scope happens to declare an `id` first.
-            final var column = catalog.declaringTable(source.get(), scope)
-                    .flatMap(table -> table.column(columnName));
+            // than whichever table in scope happens to declare an `id` first, and a column on the
+            // nullable side of an outer join is boxed whatever its DDL says.
+            final var column = catalog.column(source.get(), scope);
             if (column.isEmpty()) {
                 return Optional.empty();
             }
