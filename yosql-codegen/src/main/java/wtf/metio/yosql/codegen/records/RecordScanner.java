@@ -21,7 +21,8 @@ import java.util.Optional;
  * Finds the source of a type under the configured source directory and reads its shape.
  *
  * <p>Results are remembered for the run: a value object shared by several records is read once,
- * however many statements reach it.</p>
+ * however many statements reach it. Only for the run: a record edited between two runs of the same
+ * instance is read again, see {@link #forget()}.</p>
  */
 public final class RecordScanner {
 
@@ -45,6 +46,13 @@ public final class RecordScanner {
      */
     public Optional<JavaSourceType> scan(final ClassName type) {
         return scanned.computeIfAbsent(type, this::read);
+    }
+
+    /**
+     * Drops every shape read so far, so the next scan reads the source as it is now.
+     */
+    public void forget() {
+        scanned.clear();
     }
 
     /**

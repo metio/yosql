@@ -33,6 +33,8 @@ public final class DefaultTypeWriter implements TypeWriter {
 
     /**
      * What this run put on disk. Concurrent because the types are written from a parallel stream.
+     * Emptied once {@link #removeStaleOutput()} has recorded it, because a writer outlives the run:
+     * a type the previous run wrote is not one this run wrote, and keeping it would keep its file.
      */
     private final Set<Path> written = ConcurrentHashMap.newKeySet();
 
@@ -96,6 +98,7 @@ public final class DefaultTypeWriter implements TypeWriter {
                 }
             }
             remember(output, record);
+            written.clear();
         } catch (final IOException exception) {
             errors.add(exception);
         }
