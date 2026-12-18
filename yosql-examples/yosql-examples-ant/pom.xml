@@ -89,9 +89,8 @@
                              arrives through the mojo says nothing about the same group arriving
                              through the task. The run above sets two of the seven.
 
-                             Its own output directory, because the generator clears what it wrote
-                             before writing again — two runs sharing one directory would leave
-                             whichever went second. -->
+                             Its own output directory keeps the classes generated from this surface
+                             apart from those of the run above, so either can be read on its own. -->
                         <id>generate-config-surface</id>
                         <phase>generate-sources</phase>
                         <goals>

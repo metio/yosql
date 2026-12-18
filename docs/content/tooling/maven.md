@@ -85,4 +85,8 @@ In some cases it might be preferable to generate some repositories with a specif
 Make sure that multiple executions do not make use of the same .sql files. Otherwise, the executions will overwrite
 the generated code of each other. The last execution will win. Share configuration across all executions by using a single top level `configuration` block.
 
+The executions may share the default `outputBaseDirectory`. Each one removes the repositories it generated in an
+earlier build and no longer generates, and leaves those of the other executions alone. It tells its own output apart by
+its `inputBaseDirectory` and keeps the list in a `.yosql` directory inside the output directory.
+
 {{< maven/tooling/multi >}}

@@ -28,8 +28,13 @@ public interface TypeWriter {
      * shipping. The build stays green while a fresh checkout — every CI run, every other machine —
      * would not have had that class at all.</p>
      *
-     * <p>Only files carrying the {@code @Generated} annotation naming YoSQL, so a file somebody put
-     * in the output directory themselves is left alone whatever that directory is pointed at.</p>
+     * <p>Only files the previous run of the same configuration wrote, so several configurations
+     * sharing one output directory keep each other's output. A configuration is told apart by its
+     * input directory, and the list of what it wrote is kept in the output directory. Without such a
+     * list, nothing is removed.</p>
+     *
+     * <p>Only files that still carry the {@code @Generated} annotation naming YoSQL, so a file
+     * somebody put in place of a generated one is left alone.</p>
      */
     void removeStaleOutput();
 
