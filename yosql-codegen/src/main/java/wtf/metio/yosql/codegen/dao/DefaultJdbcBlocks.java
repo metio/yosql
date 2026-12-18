@@ -174,6 +174,16 @@ public final class DefaultJdbcBlocks implements JdbcBlocks {
                 .orElseGet(() -> controlFlows.tryWithResource(executeStatementQueryInline()));
     }
 
+    @Override
+    public CodeBlock executePreparedStatement() {
+        return controlFlows.tryWithResource(executeQueryInline());
+    }
+
+    @Override
+    public CodeBlock executePrepared() {
+        return jdbcMethods.statement().execute();
+    }
+
     private CodeBlock executeStatementQueryInline() {
         return variables.inline(ResultSet.class, GeneratedNames.RESULT_SET,
                 jdbcMethods.statement().executeGivenQuery());

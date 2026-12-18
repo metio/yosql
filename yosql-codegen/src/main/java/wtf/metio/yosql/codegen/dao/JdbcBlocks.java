@@ -67,6 +67,17 @@ public interface JdbcBlocks {
 
     CodeBlock executeStatement(SqlConfiguration configuration);
 
+    /**
+     * @return a try-with-resources around the result set of a statement that was prepared, which therefore runs
+     *         without the query whatever usePreparedStatement says.
+     */
+    CodeBlock executePreparedStatement();
+
+    /**
+     * @return the execution of a statement that was prepared, without the query.
+     */
+    CodeBlock executePrepared();
+
     CodeBlock createStatement(SqlConfiguration configuration);
 
     CodeBlock prepareBatch(SqlConfiguration configuration);

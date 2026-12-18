@@ -141,7 +141,7 @@ public final class DefaultWriteMethodGenerator implements WriteMethodGenerator {
                 .addCode(controlFlows.startTryBlock())
                 .addCode(jdbc.setParameters(configuration))
                 .addCode(jdbc.logExecutedQuery(configuration))
-                .addStatement(jdbc.executeForReturning(configuration))
+                .addStatement(jdbc.executePrepared())
                 .addCode(jdbc.getResultSetStatement())
                 .addCode(controlFlows.startTryBlock())
                 .addCode(jdbc.streamStateful(configuration))
