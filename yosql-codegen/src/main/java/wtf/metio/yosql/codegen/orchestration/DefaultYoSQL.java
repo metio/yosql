@@ -8,6 +8,7 @@ import ch.qos.cal10n.IMessageConveyor;
 import wtf.metio.yosql.codegen.dao.CodeGenerator;
 import wtf.metio.yosql.codegen.files.FileParser;
 import wtf.metio.yosql.codegen.lifecycle.*;
+import wtf.metio.yosql.codegen.records.RecordScanner;
 import wtf.metio.yosql.codegen.validation.RuntimeValidator;
 import wtf.metio.yosql.models.immutables.PackagedTypeSpec;
 import wtf.metio.yosql.codegen.schema.SchemaValidator;
@@ -37,6 +38,7 @@ public final class DefaultYoSQL implements YoSQL {
     private final RuntimeValidator validator;
     private final SchemaValidator schemaValidator;
     private final GeneratedTypeCollisions collisions;
+    private final RecordScanner recordScanner;
 
     public DefaultYoSQL(
             final FileParser fileParser,
@@ -48,7 +50,8 @@ public final class DefaultYoSQL implements YoSQL {
             final ExecutionErrors errors,
             final RuntimeValidator validator,
             final SchemaValidator schemaValidator,
-            final GeneratedTypeCollisions collisions) {
+            final GeneratedTypeCollisions collisions,
+            final RecordScanner recordScanner) {
         this.fileParser = fileParser;
         this.codeGenerator = codeGenerator;
         this.pool = pool;
@@ -59,10 +62,13 @@ public final class DefaultYoSQL implements YoSQL {
         this.validator = validator;
         this.schemaValidator = schemaValidator;
         this.collisions = collisions;
+        this.recordScanner = recordScanner;
     }
 
     @Override
     public void generateCode() {
+        // The scanner outlives a run, and the records it read may have changed since the last one.
+        recordScanner.forget();
         timer.timed(messages.getMessage(ValidationLifecycle.VALIDATE_CONFIGURATION), validator::validate);
         if (errors.hasErrors()) {
             errors.logErrors();

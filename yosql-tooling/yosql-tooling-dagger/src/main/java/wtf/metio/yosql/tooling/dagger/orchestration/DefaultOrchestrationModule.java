@@ -39,7 +39,8 @@ public class DefaultOrchestrationModule {
             final ExecutionErrors errors,
             final RuntimeValidator runtimeValidator,
             final SchemaValidator schemaValidator,
-            final GeneratedTypeCollisions collisions) {
+            final GeneratedTypeCollisions collisions,
+            final RecordScanner recordScanner) {
         return new DefaultYoSQL(
                 files,
                 codeGenerator,
@@ -50,7 +51,8 @@ public class DefaultOrchestrationModule {
                 errors,
                 runtimeValidator,
                 schemaValidator,
-                collisions);
+                collisions,
+                recordScanner);
     }
 
     @Provides

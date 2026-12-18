@@ -128,7 +128,10 @@ final class DuplicateGeneratedTypesTest {
                         LoggingObjectMother.logger()),
                 new GeneratedTypeCollisions(new RecordScanner(
                         FilesConfiguration.builder().setSourceDirectory(sources).build(),
-                        new JavaSourceParser())));
+                        new JavaSourceParser())),
+                new RecordScanner(
+                        FilesConfiguration.builder().setSourceDirectory(sources).build(),
+                        new JavaSourceParser()));
     }
 
     private static TypeWriter recording(final List<String> written) {

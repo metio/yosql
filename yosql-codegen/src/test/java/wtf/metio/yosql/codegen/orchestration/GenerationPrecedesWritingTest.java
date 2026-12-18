@@ -72,7 +72,10 @@ final class GenerationPrecedesWritingTest {
                         LoggingObjectMother.logger()),
                 new GeneratedTypeCollisions(new RecordScanner(
                         FilesConfiguration.builder().setSourceDirectory(sources).build(),
-                        new JavaSourceParser())));
+                        new JavaSourceParser())),
+                new RecordScanner(
+                        FilesConfiguration.builder().setSourceDirectory(sources).build(),
+                        new JavaSourceParser()));
 
         yosql.generateCode();
 

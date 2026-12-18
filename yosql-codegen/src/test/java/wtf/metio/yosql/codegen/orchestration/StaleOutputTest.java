@@ -91,6 +91,25 @@ class StaleOutputTest {
     }
 
     @Test
+    @DisplayName("is removed when the same writer runs again and no longer writes it")
+    void removesWhatIsNoLongerGeneratedByAReusedWriter() {
+        // One writer for both runs, as a YoSQL instance that generates twice holds it.
+        final var writer = writer();
+        writer.writeType(type("TenantRepository"));
+        writer.writeType(type("AccountRepository"));
+        writer.removeStaleOutput();
+
+        writer.writeType(type("TenantRepository"));
+        writer.removeStaleOutput();
+
+        Assertions.assertAll(
+                () -> Assertions.assertTrue(Files.isRegularFile(fileFor("TenantRepository")),
+                        "what this run wrote stays"),
+                () -> Assertions.assertFalse(Files.exists(fileFor("AccountRepository")),
+                        "what only the previous run wrote is not this run's output"));
+    }
+
+    @Test
     @DisplayName("is left alone when another configuration wrote it into the same directory")
     void keepsWhatAnotherConfigurationWrote() {
         // Two Maven executions with their own input directories and the default output directory,
