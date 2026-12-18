@@ -79,7 +79,7 @@ public final class DefaultCallMethodGenerator implements CallMethodGenerator {
                 .addCode(jdbc.tryPrepareCallable())
                 .addCode(jdbc.setParameters(configuration))
                 .addCode(jdbc.logExecutedQuery(configuration))
-                .addCode(jdbc.executeStatement(configuration));
+                .addCode(jdbc.executePreparedStatement());
         // the callable statement and its result set
         return assembly.close(builder, configuration, 2);
     }
@@ -94,7 +94,7 @@ public final class DefaultCallMethodGenerator implements CallMethodGenerator {
                 .addCode(jdbc.tryPrepareCallable())
                 .addCode(jdbc.setParameters(configuration))
                 .addCode(jdbc.logExecutedQuery(configuration))
-                .addCode(jdbc.executeStatement(configuration))
+                .addCode(jdbc.executePreparedStatement())
                 .addCode(jdbc.returnAsSingle(configuration));
         return assembly.close(builder, configuration, 2);
     }
@@ -110,7 +110,7 @@ public final class DefaultCallMethodGenerator implements CallMethodGenerator {
                 .addCode(jdbc.tryPrepareCallable())
                 .addCode(jdbc.setParameters(configuration))
                 .addCode(jdbc.logExecutedQuery(configuration))
-                .addCode(jdbc.executeStatement(configuration))
+                .addCode(jdbc.executePreparedStatement())
                 .addCode(jdbc.returnAsMultiple(converter));
         return assembly.close(builder, configuration, 2);
     }
