@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -322,6 +323,38 @@ public final class SchemaRecords {
             components.add(new JavaSourceComponent(camelCase(item.resultName()), javaType.get()));
         }
         return components.isEmpty() ? Optional.empty() : Optional.of(components);
+    }
+
+    /**
+     * The columns the components of {@link #shapeOf} read, where the component's name does not lead
+     * back to its column on its own.
+     *
+     * <p>A component is named by turning its column into {@code camelCase}, and the converter turns
+     * a component's name back into {@code snake_case}. The two are not inverses: {@code line_1}
+     * becomes {@code line1}, which reads back as {@code line1}, and {@code _code} becomes
+     * {@code Code}, which reads back as {@code code}. The generator knows the column each component
+     * came from, so it says so rather than leaving the converter to guess.</p>
+     *
+     * @return component name to column, for the components that need it
+     */
+    public Map<String, String> columnsOf(final SqlStatement statement) {
+        final var sql = statement.getRawStatement();
+        final var scope = TableScope.of(sql);
+        final var columns = new LinkedHashMap<String, String>();
+        // Every applicable catalog describes the same row by the time a shape exists, so the first
+        // one that can answer names the columns.
+        schemas.applicableTo(statement.getConfiguration().vendor()).stream()
+                .map(catalog -> SelectItems.of(sql, scope, catalog))
+                .flatMap(Optional::stream)
+                .findFirst()
+                .ifPresent(selected -> selected.items().forEach(item -> {
+                    final var column = item.resultName();
+                    final var component = camelCase(column);
+                    if (!ColumnNames.columnFor(component).equals(column.toLowerCase(Locale.ROOT))) {
+                        columns.put(component, column);
+                    }
+                }));
+        return columns;
     }
 
     /**

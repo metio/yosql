@@ -23,6 +23,7 @@ import wtf.metio.yosql.codegen.exceptions.MissingRecordSourceException;
 import wtf.metio.yosql.codegen.exceptions.UnknownColumnOverrideException;
 import wtf.metio.yosql.codegen.exceptions.UnknownRecordShapeException;
 import wtf.metio.yosql.codegen.exceptions.RecursiveRecordException;
+import wtf.metio.yosql.codegen.exceptions.RepeatedColumnClaimException;
 import wtf.metio.yosql.codegen.exceptions.ScalarResultColumnsException;
 import wtf.metio.yosql.codegen.exceptions.UnreadableResultRowTypeException;
 import wtf.metio.yosql.codegen.exceptions.UnmappedColumnsException;
@@ -98,6 +99,7 @@ public final class RecordConverterGenerator {
         // converters reference a type nobody declared.
         final var written = new LinkedHashMap<ClassName, JavaSourceType>();
         final var columnsByType = new LinkedHashMap<ClassName, Map<String, String>>();
+        final var implicitColumns = new LinkedHashMap<ClassName, Map<String, String>>();
 
         // Two passes, because a column override belongs to the result row type rather than to one
         // query: every statement naming that type shares one set, so the set has to be complete
@@ -122,6 +124,7 @@ public final class RecordConverterGenerator {
                             .orElseThrow(() -> new UnknownRecordShapeException(
                                     key, statement.getName(), schemaRecords.whyNot(statement)));
                     written.put(key, shape);
+                    implicitColumns.put(key, schemaRecords.columnsOf(statement));
                     return shape;
                 }
                 return read(key, statement);
@@ -129,6 +132,9 @@ public final class RecordConverterGenerator {
             mergeOverrides(type, statement, columnsByType);
             declaring.add(statement);
         }
+        // Beneath whatever a statement declared, which may still move a generated component elsewhere.
+        implicitColumns.forEach((type, columns) -> columns.forEach((component, column) ->
+                columnsByType.computeIfAbsent(type, key -> new LinkedHashMap<>()).putIfAbsent(component, column)));
         final var everyType = new LinkedHashSet<>(byType.keySet());
         everyType.addAll(scalars.keySet());
         rejectCollidingNames(everyType);
@@ -193,8 +199,9 @@ public final class RecordConverterGenerator {
         }
         final var merged = columnsByType.computeIfAbsent(type, key -> new LinkedHashMap<>());
         for (final var override : declared.entrySet()) {
-            final var previous = merged.put(override.getKey(), override.getValue());
-            if (previous != null && !previous.equals(override.getValue())) {
+            final var previous = merged.putIfAbsent(override.getKey(), override.getValue());
+            // JDBC looks column labels up regardless of case, so neither does this.
+            if (previous != null && !sameColumn(previous, override.getValue())) {
                 throw new ConflictingColumnOverrideException(
                         type.toString(), override.getKey(), previous, override.getValue(), statement.getName());
             }
@@ -309,11 +316,14 @@ public final class RecordConverterGenerator {
         final var leaves = flatten(record, overrides);
         rejectUnknownOverrides(statement, record, overrides, leaves);
         final var columns = new LinkedHashSet<>(selected.get());
+        final var claimants = new LinkedHashMap<String, List<String>>();
         final var claimed = new LinkedHashSet<String>();
         final var missing = new ArrayList<String>();
         for (final var leaf : leaves) {
-            if (columns.contains(leaf.column())) {
-                claimed.add(leaf.column());
+            final var column = normalized(leaf.column());
+            if (columns.contains(column)) {
+                claimed.add(column);
+                claimants.computeIfAbsent(column, key -> new ArrayList<>()).add(leaf.path());
             } else {
                 missing.add("%s (column '%s')".formatted(leaf.path(), leaf.column()));
             }
@@ -323,6 +333,12 @@ public final class RecordConverterGenerator {
         if (!missing.isEmpty() || !unclaimed.isEmpty()) {
             throw new UnmappedColumnsException(statement.getSourcePath(), statement.getName(),
                     record.type().toString(), missing, unclaimed);
+        }
+        // Without this the converter compiles and copies one value into every component reading it.
+        claimants.values().removeIf(paths -> paths.size() < 2);
+        if (!claimants.isEmpty()) {
+            throw new RepeatedColumnClaimException(statement.getSourcePath(), statement.getName(),
+                    record.type().toString(), claimants);
         }
     }
 
@@ -510,6 +526,18 @@ public final class RecordConverterGenerator {
     private static boolean isFree(final String candidate, final Set<String> taken) {
         return !taken.contains(candidate)
                 && ResultSetReaders.DERIVED_SUFFIXES.stream().noneMatch(d -> taken.contains(candidate + d));
+    }
+
+    /**
+     * The selected columns arrive lower-cased, and an override is compared in the same form while
+     * the converter keeps reading the spelling it was given.
+     */
+    private static String normalized(final String column) {
+        return column.toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean sameColumn(final String first, final String second) {
+        return normalized(first).equals(normalized(second));
     }
 
     private record Leaf(String path, String column) {
