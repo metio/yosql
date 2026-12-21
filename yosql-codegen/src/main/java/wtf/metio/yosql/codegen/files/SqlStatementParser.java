@@ -33,9 +33,24 @@ public interface SqlStatementParser {
      * <p>A colon inside a string literal is not ruled out here, because a regular expression cannot
      * see where a literal begins. Match it against {@link SqlText#maskLiteralsAndComments(String)}
      * instead, which is what every caller does — the offsets are the same either way.</p>
+     *
+     * <p>The lookbehind also rules out a colon that follows a word character or a closing bracket, and
+     * the name has to start with a letter or an underscore. Together they leave PostgreSQL's array
+     * slices alone: neither {@code arr[lo:hi]} nor {@code arr[1:2]} binds anything.</p>
      */
-    String NAMED_PARAMETER_REGEX = "(?<!:)(:\\w+)";
-    String PARAMETER_REGEX = "\\?";
+    String NAMED_PARAMETER_REGEX = "(?<![:\\w\\]])(:[A-Za-z_]\\w*)";
+
+    /**
+     * A bare {@code ?}, or PgJDBC's escaped {@code ??}, which the driver sends as one literal question
+     * mark — the spelling the jsonb operators {@code ?}, {@code ?|} and {@code ?&} need. The escape is
+     * matched so that it is consumed whole and can be skipped; it is never a placeholder.
+     */
+    String PARAMETER_REGEX = "\\?\\??";
+
+    /**
+     * PgJDBC's escape for a literal question mark.
+     */
+    String ESCAPED_QUESTION_MARK = "??";
 
     /**
      * Names the parameters written as a bare {@code ?}, which have no name of their own.
@@ -78,6 +93,9 @@ public interface SqlStatementParser {
         final Matcher matcher = PLACEHOLDER_PATTERN.matcher(SqlText.maskLiteralsAndComments(sqlStatement));
         int counter = 1;
         while (matcher.find()) {
+            if (ESCAPED_QUESTION_MARK.equals(matcher.group())) {
+                continue;
+            }
             final String parameterName = matcher.group().startsWith("?")
                     ? UNNAMED_PARAMETERS
                     : sqlStatement.substring(matcher.start() + 1, matcher.end());
