@@ -192,6 +192,11 @@ public record LedgerEntry(long id, Money amount, Instant at) {
 component claims the column matching **its own** name, not a prefixed one, which is why the query
 aliases `amount_cents` to `minor_units` rather than to `amount_minor_units`.
 
+A record holding the same nested type twice, such as `Invoice(long id, Money price, Money tax)`,
+would therefore read `minor_units` into both. The build refuses that and names the components that
+share a column. Give each one its own column under `resultRowColumns`, for example
+`price.minorUnits: price_units` and `tax.minorUnits: tax_units`, and select those columns.
+
 This maps one row to one object. It does not turn several rows into one object with a collection in
 it — a query joining a tenant to its orders returns one row per order, and folding those into one
 `Tenant` with a `List<Order>` is work for the caller.

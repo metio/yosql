@@ -16,6 +16,7 @@ import wtf.metio.yosql.codegen.exceptions.ConflictingColumnOverrideException;
 import wtf.metio.yosql.codegen.exceptions.DuplicateConverterNameException;
 import wtf.metio.yosql.codegen.exceptions.MissingRecordSourceException;
 import wtf.metio.yosql.codegen.exceptions.RecursiveRecordException;
+import wtf.metio.yosql.codegen.exceptions.RepeatedColumnClaimException;
 import wtf.metio.yosql.codegen.exceptions.ScalarResultColumnsException;
 import wtf.metio.yosql.codegen.exceptions.UnreadableResultRowTypeException;
 import wtf.metio.yosql.codegen.exceptions.UnmappedColumnsException;
@@ -39,6 +40,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -993,6 +995,148 @@ class RecordConverterGeneratorTest {
                             "select id from node"))).toList());
             assertTrue(exception.getMessage().contains("com.example.domain.Node"), exception.getMessage());
             assertTrue(exception.getMessage().contains("parent"), exception.getMessage());
+        }
+
+    }
+
+    @Nested
+    @DisplayName("one column per component")
+    class OneColumnPerComponent {
+
+        private RecordConverterGenerator withSchema(final String ddl) {
+            final var converters = ConverterConfigurations.withConverters();
+            return new RecordConverterGenerator(
+                    LoggingObjectMother.logger(),
+                    new RecordScanner(
+                            FilesConfiguration.builder().setSourceDirectory(sources).build(),
+                            new JavaSourceParser()),
+                    new RecordConverterNames(converters),
+                    BlocksObjectMother.annotationGenerator(),
+                    BlocksObjectMother.classes(),
+                    BlocksObjectMother.methods(),
+                    DaoObjectMother.jdbcParameter(),
+                    DaoObjectMother.jdbcMethodExceptionHandler(),
+                    new SchemaRecords(
+                            Schemas.of(List.of(new Schemas.VendorStatement(Optional.empty(), ddl))),
+                            BlocksObjectMother.annotationGenerator()));
+        }
+
+        private static SqlStatement generating(final String sql) {
+            return SqlStatement.builder()
+                    .setSourcePath(Path.of("src", "main", "yosql", "address", "findAddresses.sql"))
+                    .setConfiguration(SqlConfiguration.builder()
+                            .setName("findAddresses")
+                            .setType(SqlStatementType.READING)
+                            .setReturningMode(ReturningMode.MULTIPLE)
+                            .setRepository("com.example.persistence.AddressRepository")
+                            .setResultRowType(DOMAIN + ".AddressRow")
+                            .setGenerateResultRowType(Boolean.TRUE)
+                            .build())
+                    .setRawStatement(sql)
+                    .build();
+        }
+
+        private static final String ADDRESS_DDL = """
+                create table address (
+                    id     bigint not null,
+                    line_1 varchar(64),
+                    _code  varchar(8)
+                )""";
+
+        @Test
+        @DisplayName("a generated record reads the column it was named after, even when snake_case cannot say so")
+        void generatedRecordReadsItsOwnColumns() {
+            final var code = withSchema(ADDRESS_DDL).generateConverterClasses(List.of(generating("select * from address")))
+                    .map(RecordConverterGeneratorTest::render)
+                    .filter(source -> source.contains("class ToAddressRowConverter"))
+                    .findFirst().orElseThrow();
+            assertAll(
+                    () -> assertTrue(code.contains("getString(\"line_1\")"), code),
+                    () -> assertTrue(code.contains("getString(\"_code\")"), code),
+                    () -> assertFalse(code.contains("\"line1\""), code));
+        }
+
+        @Test
+        @DisplayName("a generated record passes the check against the columns it was generated from")
+        void generatedRecordMatchesNamedColumns() {
+            final var generated = withSchema(ADDRESS_DDL)
+                    .generateConverterClasses(List.of(generating("select id, line_1, _code from address")))
+                    .toList();
+            assertEquals(2, generated.size(), generated::toString);
+        }
+
+        @Test
+        @DisplayName("an override spelled in mixed case claims the column the select names")
+        void mixedCaseOverride() {
+            writeTenant();
+            final var code = generateOne(List.of(statement("findTenant", DOMAIN + ".Tenant",
+                    "select id, slug, Inserted_At from tenant_view",
+                    Map.of("createdAt", "Inserted_At"))));
+            assertTrue(code.contains("getTimestamp(\"Inserted_At\")"), code);
+        }
+
+        @Test
+        @DisplayName("two statements spelling one override in different case agree")
+        void overridesDifferingOnlyInCase() {
+            writeTenant();
+            final var generated = generator().generateConverterClasses(List.of(
+                    statement("findTenant", DOMAIN + ".Tenant", "select id, slug, inserted_at from tenant",
+                            Map.of("createdAt", "inserted_at")),
+                    statement("findTenants", DOMAIN + ".Tenant", "select id, slug, INSERTED_AT from tenant",
+                            Map.of("createdAt", "INSERTED_AT"))
+            )).toList();
+            assertEquals(1, generated.size());
+        }
+
+        @Test
+        @DisplayName("refuses two components of the same nested type reading the same columns")
+        void repeatedNestedType() {
+            write("Money", """
+                    package com.example.domain;
+
+                    import java.util.Currency;
+
+                    public record Money(long minorUnits, Currency currency) {
+                    }
+                    """);
+            write("Invoice", """
+                    package com.example.domain;
+
+                    public record Invoice(long id, Money price, Money tax) {
+                    }
+                    """);
+            final var exception = assertThrows(RepeatedColumnClaimException.class, () ->
+                    generator().generateConverterClasses(List.of(statement("findInvoices", DOMAIN + ".Invoice",
+                            "select id, minor_units, currency from invoice"))).toList());
+            assertAll(
+                    () -> assertTrue(exception.getMessage().contains("price.minorUnits"), exception::getMessage),
+                    () -> assertTrue(exception.getMessage().contains("tax.minorUnits"), exception::getMessage),
+                    () -> assertTrue(exception.getMessage().contains("minor_units"), exception::getMessage),
+                    () -> assertTrue(exception.getMessage().contains("resultRowColumns"), exception::getMessage));
+        }
+
+        @Test
+        @DisplayName("accepts the same nested type twice once overrides give each its own columns")
+        void repeatedNestedTypeWithOverrides() {
+            write("Money", """
+                    package com.example.domain;
+
+                    import java.util.Currency;
+
+                    public record Money(long minorUnits, Currency currency) {
+                    }
+                    """);
+            write("Invoice", """
+                    package com.example.domain;
+
+                    public record Invoice(long id, Money price, Money tax) {
+                    }
+                    """);
+            final var code = generateOne(List.of(statement("findInvoices", DOMAIN + ".Invoice",
+                    "select id, price_units, price_currency, tax_units, tax_currency from invoice",
+                    Map.of("price.minorUnits", "price_units", "price.currency", "price_currency",
+                            "tax.minorUnits", "tax_units", "tax.currency", "tax_currency"))));
+            assertTrue(code.contains("getLong(\"tax_units\")"), code);
         }
 
     }
