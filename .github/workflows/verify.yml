@@ -15,6 +15,7 @@ jobs:
     # root covers the whole reactor — generator, tooling, the Ant/CLI/Maven
     # examples and the benchmarks — so the frontends are exercised by building
     # the projects that consume them.
+    if: github.event_name == 'merge_group'
     name: Maven
     uses: metio/ci/.github/workflows/maven.yml@4ffe6343c7dad75502de503165b853f1959afc8c # 2026.11.21090200
   reproducible:
@@ -23,6 +24,7 @@ jobs:
     # not: statement positions handed out by a parallel stream, and methods
     # ordered by a HashMap's iteration. Both survived months of green builds
     # because nothing compared one run against another. This does.
+    if: github.event_name == 'merge_group'
     name: Reproducible output
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -82,6 +84,7 @@ jobs:
     # matches the configuration model the generator produces — and the config
     # example sets every group through that DSL and asserts what came out, which
     # is the part no Maven gate can fail in its place.
+    if: github.event_name == 'merge_group'
     name: Gradle
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -115,6 +118,7 @@ jobs:
     # asserting the values that come back. Its own breto environment, from
     # yosql-examples/yosql-examples-native/.breto.edn, carries GraalVM, which the other
     # jobs do not download.
+    if: github.event_name == 'merge_group'
     name: Native image
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -197,6 +201,7 @@ jobs:
     # A broken shortcode or a dead internal link fails the same way a broken
     # test does. Hugo reads the generated configuration reference, so the site
     # only builds after the Maven side has produced it.
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -228,6 +233,9 @@ jobs:
   verify:
     # Single required check covering every job above: mark only this one
     # required in branch protection and new jobs are covered automatically.
+    # The heavy jobs run only in the merge group: the full local gate ran before
+    # the push, so a pull request carries the cheap checks and the full CI runs
+    # once per change, in the merge queue. Skipped jobs pass here.
     name: Verify
     needs: [maven, gradle, reproducible, native, lint, website]
     if: always()
