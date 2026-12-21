@@ -350,6 +350,28 @@ class DefaultSqlStatementParserTest {
     }
 
     @Test
+    @DisplayName("PgJDBC's escaped jsonb operator ?? is one literal question mark, not two parameters")
+    void ignoreEscapedQuestionMarks() {
+        final var indices = SqlStatementParser.extractParameterIndices(
+                "select * from doc where data ?? 'k' and tags ??| array['a'] and id = :id");
+
+        assertAll(
+                () -> assertIterableEquals(List.of("id"), indices.keySet()),
+                () -> assertIterableEquals(List.of(1), indices.get("id")));
+    }
+
+    @Test
+    @DisplayName("an array slice is not a parameter")
+    void ignoreArraySlices() {
+        final var indices = SqlStatementParser.extractParameterIndices(
+                "select tags[1:2], tags[lo:hi], tags[2:] from posts where id = :id");
+
+        assertAll(
+                () -> assertIterableEquals(List.of("id"), indices.keySet()),
+                () -> assertIterableEquals(List.of(1), indices.get("id")));
+    }
+
+    @Test
     @DisplayName("a colon inside a string literal is part of the string")
     void ignoreColonsInsideStringLiterals() {
         final var indices = SqlStatementParser.extractParameterIndices("""

@@ -207,6 +207,11 @@ build passes and the statement fails at run time with `column "payload" is of ty
 expression is of type character varying`. Nothing in generated code can supply the cast, because the
 type a parameter has to arrive as is a property of the query.
 
+The jsonb key operators `?`, `?|` and `?&` are written `??`, `??|` and `??&`, the escape PgJDBC turns
+back into one literal `?`; yosql counts neither as a parameter. Array slices such as `tags[1:2]` and
+`tags[lo:hi]` bind nothing either: a parameter is a colon that follows neither a word character nor
+`]`, and its name starts with a letter or `_`.
+
 Two things differ from what the `String` suggests. A `jsonb` column is stored parsed, so it reads
 back with its keys ordered and its whitespace normalised rather than as the text that was written —
 `json` keeps the bytes verbatim. And a statement with no `resultRowType` reads through the map
