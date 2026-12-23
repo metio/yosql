@@ -99,6 +99,11 @@ parameters differently, one method binds all of them, and it can only count plac
 order — so that combination stops the build rather than binding the wrong values on the second
 database.
 
+Each statement is held in a constant named after it and its vendor. Any character of the vendor
+that is not a letter or digit becomes `_` in that name, so a vendor such as `DB2/LINUXX8664` works
+as the driver reports it. Two statements of one repository whose constants would share a name, such
+as `findUserById` and `findUserByID`, stop the build with an error naming both.
+
 ## File Extension
 
 By default, `YoSQL` only considers files that end in `.sql`, but this can be configured using the [sqlFilesSuffix](/configuration/files/sqlfilessuffix) option. Lots of editors have built-in syntax support for SQL and they auto-enable that once you open an `.sql` file, so we recommend to stick to the default and only change if it necessary.

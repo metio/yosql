@@ -9,9 +9,12 @@ import com.palantir.javapoet.FieldSpec;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import wtf.metio.yosql.internals.testing.configs.SqlConfigurations;
 import wtf.metio.yosql.models.immutables.SqlConfiguration;
 
+import javax.lang.model.SourceVersion;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
@@ -128,6 +131,26 @@ public abstract class FieldsGeneratorTCK {
         // then
         Assertions.assertEquals("""
                 TEST_MYDB""", constant);
+    }
+
+    @Test
+    final void constantSqlStatementFieldNameWithSlashInVendor() {
+        final var config = SqlConfiguration.builder().setName("test").setVendor("DB2/LINUXX8664").build();
+        Assertions.assertEquals("TEST_DB2_LINUXX8664", generator().constantSqlStatementFieldName(config));
+    }
+
+    @Test
+    final void constantSqlStatementFieldNameWithDashInVendor() {
+        final var config = SqlConfiguration.builder().setName("test").setVendor("My-DB").build();
+        Assertions.assertEquals("TEST_MY_DB", generator().constantSqlStatementFieldName(config));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DB2/LINUXX8664", "My-DB", "a.b", "\u00dcn\u00ef C\u00f6d\u00e9"})
+    final void constantSqlStatementFieldNameIsAnIdentifierForAnyVendor(final String vendor) {
+        final var config = SqlConfiguration.builder().setName("test").setVendor(vendor).build();
+        final var constant = generator().constantSqlStatementFieldName(config);
+        Assertions.assertTrue(SourceVersion.isIdentifier(constant) && !SourceVersion.isKeyword(constant), constant);
     }
 
     @Test

@@ -51,6 +51,15 @@ public final class DaoObjectMother {
                 BlocksObjectMother.fields());
     }
 
+    public static FieldsGenerator fieldsGenerator(final LoggingConfiguration logging) {
+        return new DefaultFieldsGenerator(
+                ConverterConfigurations.withConverters(),
+                RepositoriesConfigurations.defaults(),
+                LoggingObjectMother.loggingGenerator(logging),
+                BlocksObjectMother.javadoc(),
+                BlocksObjectMother.fields());
+    }
+
     public static ConstructorGenerator constructorGenerator() {
         return constructorGenerator(RepositoriesConfigurations.defaults());
     }
