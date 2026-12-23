@@ -143,12 +143,30 @@ public class Init implements Callable<Integer> {
     }
 
     private String arguments(final String persistencePackage) {
-        return """
-                --files-input-base-directory=%s
-                --files-output-base-directory=%s
-                --files-source-directory=%s
-                --repositories-base-package-name=%s
-                """.formatted(sqlDirectory, sourceDirectory, sourceDirectory, persistencePackage);
+        return argument("--files-input-base-directory", sqlDirectory) + "\n"
+                + argument("--files-output-base-directory", sourceDirectory) + "\n"
+                + argument("--files-source-directory", sourceDirectory) + "\n"
+                + argument("--repositories-base-package-name", persistencePackage) + "\n";
+    }
+
+    /**
+     * One line of a picocli @-file. Picocli tokenizes the file like Java source: whitespace ends a token,
+     * {@code '} and {@code "} open a quoted string, and {@code #} starts a comment. A value holding any of
+     * them is written with the whole token in double quotes, {@code "--option=value"}, since quoting only
+     * the value would split it from its option. Inside the quotes backslash escapes apply, so {@code \},
+     * {@code "}, CR and LF are escaped. Every other value is written as it is.
+     */
+    private static String argument(final String option, final String value) {
+        final var needsQuotes = value.chars().anyMatch(c -> c <= ' ' || c == '"' || c == '\'' || c == '#');
+        if (!needsQuotes) {
+            return option + "=" + value;
+        }
+        final var escaped = value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+        return "\"" + option + "=" + escaped + "\"";
     }
 
 }
