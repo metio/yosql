@@ -62,3 +62,7 @@ where `yosql.args` holds one option per line:
 --files-output-base-directory=src/main/java
 --repositories-base-package-name=com.example.persistence
 ```
+
+A value that holds a space, a quote or a `#` goes in double quotes around the whole option, as in
+`"--files-input-base-directory=db queries"`, with `\` and `"` inside escaped by a backslash, which is
+how `init` writes it.
