@@ -123,4 +123,50 @@ class InitTest {
         assertFalse(Files.readString(arguments).contains("somewhere/else"));
     }
 
+    private String parsed(final String option) {
+        final var result = YoSQL.commandLine()
+                .parseArgs("generate", "@" + project.resolve("yosql.args").toAbsolutePath());
+        return result.subcommand().matchedOptionValue(option, null);
+    }
+
+    @Test
+    @DisplayName("a directory with a space reaches generate whole")
+    void shouldQuoteADirectoryWithASpace() {
+        run("--sql-directory", "my sql");
+
+        assertEquals("my sql", parsed("--files-input-base-directory"));
+    }
+
+    @Test
+    @DisplayName("a # in a directory is not read as a comment")
+    void shouldKeepAHashInADirectory() {
+        run("--sql-directory", "sql#1");
+
+        assertEquals("sql#1", parsed("--files-input-base-directory"));
+    }
+
+    @Test
+    @DisplayName("quotes and backslashes in a directory survive the arguments file")
+    void shouldEscapeQuotesAndBackslashes() {
+        final var directory = "it's \"java\" \\ here";
+        run("--source-directory", directory);
+
+        assertAll(
+                () -> assertEquals(directory, parsed("--files-output-base-directory")),
+                () -> assertEquals(directory, parsed("--files-source-directory")));
+    }
+
+    @Test
+    @DisplayName("the default arguments are written without quotes")
+    void shouldWriteTheDefaultsUnquoted() throws IOException {
+        run();
+
+        assertEquals("""
+                --files-input-base-directory=src/main/yosql
+                --files-output-base-directory=src/main/java
+                --files-source-directory=src/main/java
+                --repositories-base-package-name=com.example.persistence
+                """, Files.readString(project.resolve("yosql.args")));
+    }
+
 }
