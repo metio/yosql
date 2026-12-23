@@ -11,8 +11,6 @@ import wtf.metio.yosql.codegen.lifecycle.WriteLifecycle;
 import wtf.metio.yosql.models.immutables.FilesConfiguration;
 import wtf.metio.yosql.models.immutables.PackagedTypeSpec;
 
-import wtf.metio.yosql.models.configuration.GeneratedNames;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -37,17 +35,6 @@ public final class DefaultTypeWriter implements TypeWriter {
      * a type the previous run wrote is not one this run wrote, and keeping it would keep its file.
      */
     private final Set<Path> written = ConcurrentHashMap.newKeySet();
-
-    /**
-     * What every generated file carries and nothing else does: the {@code @Generated} annotation and
-     * the value it names the tool by.
-     *
-     * <p>Both, rather than the value alone. The value is an ordinary string that any file is free to
-     * mention — a test fixture about this generator, a README quoted into a constant — and a file
-     * that mentions it is not one we wrote, nor one to delete.</p>
-     */
-    private static final String MARKER = '"' + GeneratedNames.GENERATOR + '"';
-    private static final String GENERATED_ANNOTATION = "javax.annotation.processing.Generated";
 
     /**
      * The directory inside the output directory that holds, per configuration, what it wrote last.
@@ -92,7 +79,10 @@ public final class DefaultTypeWriter implements TypeWriter {
         final var record = recordOf(output);
         try {
             for (final var file : previouslyWritten(output, record)) {
-                if (!written.contains(file) && Files.isRegularFile(file) && wasGeneratedByUs(file)) {
+                // Read rather than assumed from the record of the previous run: that record says
+                // where a generated file was, and somebody may have put their own source at the
+                // same path since. Deleting it would be far worse than leaving a stale class.
+                if (!written.contains(file) && Files.isRegularFile(file) && GeneratedFiles.writtenByUs(file)) {
                     Files.delete(file);
                     logger.debug(WriteLifecycle.FILE_DELETE_FINISHED, file);
                 }
@@ -167,27 +157,6 @@ public final class DefaultTypeWriter implements TypeWriter {
             }
         }
         return location.resolve(typeSpec.getType().name() + ".java").toAbsolutePath().normalize();
-    }
-
-    /**
-     * Whether the file says YoSQL wrote it. Read rather than assumed from the record of the previous
-     * run: that record says where a generated file was, and somebody may have put their own source
-     * at the same path since. Deleting it would be far worse than leaving a stale class.
-     *
-     * <p>Read as ISO-8859-1, which decodes any byte sequence rather than refusing one. The marker is
-     * ASCII, so it is found in a file of any encoding that agrees with ASCII — and a file that does
-     * not is not one we wrote. Decoding strictly as UTF-8 would fail the whole run on a single
-     * Latin-1 source, after the generated types were already on disk.</p>
-     */
-    private static boolean wasGeneratedByUs(final Path file) {
-        try {
-            final var contents = Files.readString(file, StandardCharsets.ISO_8859_1);
-            return contents.contains(MARKER) && contents.contains(GENERATED_ANNOTATION);
-        } catch (final IOException exception) {
-            // Unreadable is not a reason to delete, nor a reason to stop: the file stays, and so does
-            // everything this run has already written.
-            return false;
-        }
     }
 
 }
