@@ -501,7 +501,6 @@ final class DefaultFieldsGeneratorTest {
         );
     }
 
-
     @Nested
     @DisplayName("refuses fields that would share a name")
     class CollidingFieldNames {
@@ -515,11 +514,27 @@ final class DefaultFieldsGeneratorTest {
             assertAll(
                     () -> assertTrue(exception.getMessage().contains("'findUserById'")),
                     () -> assertTrue(exception.getMessage().contains("'findUserByID'")),
-                    () -> assertTrue(exception.getMessage().contains("FIND_USER_BY_ID")));
+                    () -> assertTrue(exception.getMessage().contains("the field 'FIND_USER_BY_ID_RAW' for")));
+            final var withoutLogging = assertThrows(CollidingFieldNamesException.class,
+                    () -> DaoObjectMother.fieldsGenerator(LoggingConfigurations.using(LoggingApis.NONE))
+                            .asFields(List.of(named("findUserById", null), named("findUserByID", null))));
+            assertTrue(withoutLogging.getMessage().contains("the field 'FIND_USER_BY_ID' for"),
+                    withoutLogging::getMessage);
             assertThrows(CollidingFieldNamesException.class,
                     () -> generator.asFields(List.of(named("findUser", null), named("find_user", null))));
-            assertThrows(CollidingFieldNamesException.class,
+        }
+
+        @Test
+        @DisplayName("naming the repository and each statement with its vendor")
+        void messageNamesRepositoryAndVendors() {
+            final var generator = DaoObjectMother.fieldsGenerator();
+            final var exception = assertThrows(CollidingFieldNamesException.class,
                     () -> generator.asFields(List.of(named("findUser", "H2"), named("findUserH2", null))));
+            assertAll(
+                    () -> assertTrue(exception.getMessage()
+                            .contains("Repository com.example.persistence.DataRepository ")),
+                    () -> assertTrue(exception.getMessage().contains("statement 'findUser' (vendor 'H2') in ")),
+                    () -> assertTrue(exception.getMessage().contains("statement 'findUserH2' (no vendor) in ")));
         }
 
         @Test

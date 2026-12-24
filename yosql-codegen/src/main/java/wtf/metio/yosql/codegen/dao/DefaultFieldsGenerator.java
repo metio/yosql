@@ -314,13 +314,7 @@ public final class DefaultFieldsGenerator implements FieldsGenerator {
 
     /**
      * The vendor is also the label the generated switch compares against what the driver reports, so it
-     * is kept as written there; only its use in a name is sanitised. Upper-casing comes first so that a
-     * letter it expands into still passes the filter.
-     */
-    /**
-     * The vendor is also the label the generated switch compares against what the driver reports, so it
-     * is kept as written there; only its use in a name is sanitised. Upper-casing comes first so that a
-     * letter it expands into still passes the filter.
+     * is kept as written there; only its use in a name is sanitised.
      */
     private static String vendorSuffix(final SqlConfiguration configuration) {
         return configuration.vendor()
