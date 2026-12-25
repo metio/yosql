@@ -127,9 +127,11 @@ public final class DefaultFieldsGenerator implements FieldsGenerator {
     @Override
     public Iterable<FieldSpec> asFields(final List<SqlStatement> statements) {
         final var repositoryFields = new ArrayList<FieldSpec>(statements.size() * 2 + 2);
+        final var claimants = new LinkedHashMap<String, List<String>>();
 
         if (RepositoryConnections.needsDataSource(repositories, statements)) {
-            repositoryFields.add(fields.field(DataSource.class, GeneratedNames.DATA_SOURCE));
+            claim(repositoryFields, claimants, fields.field(DataSource.class, GeneratedNames.DATA_SOURCE),
+                    "the data source");
         }
 
         if (logging.isEnabled()) {
@@ -138,27 +140,64 @@ public final class DefaultFieldsGenerator implements FieldsGenerator {
                     .map(ClassName::bestGuess)
                     .flatMap(clazz -> logging.logger(clazz).stream())
                     .findAny()
-                    .ifPresent(repositoryFields::add);
+                    .ifPresent(logger -> claim(repositoryFields, claimants, logger, "the logger"));
         }
         final var byName = groupedByName(statements);
         for (final var statement : statements) {
+            final var claimant = describe(statement);
             if (logging.isEnabled()) {
-                repositoryFields.add(asConstantRawSqlField(statement));
+                claim(repositoryFields, claimants, asConstantRawSqlField(statement), claimant);
             }
-            repositoryFields.add(asConstantSqlField(statement));
+            claim(repositoryFields, claimants, asConstantSqlField(statement), claimant);
             // Whether a vendor variant gets an index map is decided for the whole group: the generated
             // method reads one map per vendor, so a variant binding no parameter of its own still needs
             // an (empty) map when a sibling variant binds one.
             if (needsParameterIndex(byName.get(statement.getName()))) {
-                repositoryFields.add(asConstantSqlParameterIndexField(statement));
+                claim(repositoryFields, claimants, asConstantSqlParameterIndexField(statement), claimant);
             }
         }
         ensureAliasesAreUnique(SqlStatement.resultConverters(statements, defaultConverter()).toList())
-                .stream()
-                .map(this::asConverterField)
-                .forEach(repositoryFields::add);
+                .forEach(converter -> claim(repositoryFields, claimants, asConverterField(converter),
+                        "converter '%s'".formatted(converter.converterType().orElse(""))));
 
+        ensureFieldNamesAreUnique(statements, claimants);
         return repositoryFields;
+    }
+
+    private static void claim(
+            final List<FieldSpec> repositoryFields,
+            final Map<String, List<String>> claimants,
+            final FieldSpec field,
+            final String claimant) {
+        repositoryFields.add(field);
+        claimants.computeIfAbsent(field.name(), name -> new ArrayList<>()).add(claimant);
+    }
+
+    /**
+     * Field names are derived from settings that never see each other - statement names, vendors, the
+     * logger, the converters - so two of them can arrive at one name. Only the fields actually emitted
+     * are compared, because which of them exist depends on the configuration.
+     */
+    private static void ensureFieldNamesAreUnique(
+            final List<SqlStatement> statements,
+            final Map<String, List<String>> claimants) {
+        claimants.forEach((field, claimedBy) -> {
+            if (claimedBy.size() > 1) {
+                throw new CollidingFieldNamesException(statements.getFirst().getRepositoryClass(), field, claimedBy);
+            }
+        });
+    }
+
+    /**
+     * Statements of one file share a source path, so the name and the vendor as written are what tell
+     * them apart.
+     */
+    private static String describe(final SqlStatement statement) {
+        final var configuration = statement.getConfiguration();
+        return "statement '%s' (%s) in %s".formatted(
+                statement.getName(),
+                configuration.vendor().map("vendor '%s'"::formatted).orElse("no vendor"),
+                statement.getSourcePath());
     }
 
     private ResultRowConverter defaultConverter() {
@@ -273,10 +312,17 @@ public final class DefaultFieldsGenerator implements FieldsGenerator {
         return constantSqlStatementFieldName(configuration) + GeneratedNames.INDEX_SUFFIX;
     }
 
+    /**
+     * The vendor is also the label the generated switch compares against what the driver reports, so it
+     * is kept as written there; only its use in a name is sanitised.
+     */
     private static String vendorSuffix(final SqlConfiguration configuration) {
         return configuration.vendor()
                 .filter(not(Strings::isBlank))
-                .map(vendor -> "_" + vendor.replace(" ", "_").toUpperCase(Locale.ROOT))
+                .map(vendor -> vendor.toUpperCase(Locale.ROOT).codePoints()
+                        .map(codePoint -> Character.isLetterOrDigit(codePoint) ? codePoint : '_')
+                        .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append))
+                .map(vendor -> "_" + vendor)
                 .orElse("");
     }
 

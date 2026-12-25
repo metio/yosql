@@ -173,6 +173,44 @@ class GeneratedRepositoryCompilesTest {
                         + String.join("\n", errors) + "\n\n" + asSource(declaration));
     }
 
+    static Stream<LoggingConfiguration> loggingConfigurations() {
+        return loggingApis().stream();
+    }
+
+    /**
+     * A vendor may hold characters a Java name cannot, such as the slash of {@code DB2/LINUXX8664}.
+     * The constant is named after a sanitised vendor while the switch picking it still matches what
+     * the driver reports.
+     */
+    @ParameterizedTest(name = "logging={0}")
+    @MethodSource("loggingConfigurations")
+    @DisplayName("compiles when a vendor holds characters a Java name cannot")
+    void compilesVendorsWithAnyCharacters(final LoggingConfiguration logging) {
+        final var base = SqlConfiguration.copyOf(SqlConfigurations.sqlConfiguration());
+        final var generated = DaoObjectMother
+                .repositoryGenerator(logging, RepositoriesConfigurations.defaults())
+                .generateRepositoryClass(REPOSITORY, statements(List.of(
+                        base.withVendor("DB2/LINUXX8664"),
+                        base.withVendor("PostgreSQL"),
+                        base)));
+        final var source = new JavaCompilation.Source(REPOSITORY, asSource(generated));
+        final var errors = JavaCompilation.errorsIn(List.of(CONVERTER, source));
+        Assertions.assertAll(
+                () -> Assertions.assertTrue(errors.isEmpty(),
+                        () -> "javac rejected the repository:\n" + String.join("\n", errors) + "\n\n" + source.code()),
+                () -> Assertions.assertTrue(source.code().contains("case \"DB2/LINUXX8664\":"), source::code));
+    }
+
+    private static List<SqlStatement> statements(final List<SqlConfiguration> configurations) {
+        return configurations.stream()
+                .<SqlStatement>map(configuration -> SqlStatement.builder()
+                        .setSourcePath(Path.of("src", "main", "yosql", "queryData.sql"))
+                        .setConfiguration(configuration)
+                        .setRawStatement("SELECT raw FROM table WHERE test = ? AND id = ?;")
+                        .build())
+                .toList();
+    }
+
     private static JavaCompilation.Source repository(
             final SqlConfiguration configuration,
             final LoggingConfiguration logging) {

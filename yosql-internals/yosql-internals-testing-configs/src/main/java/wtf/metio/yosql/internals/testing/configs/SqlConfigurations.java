@@ -24,7 +24,7 @@ public final class SqlConfigurations {
     }
 
     public static List<SqlStatement> sqlStatements() {
-        return List.of(sqlStatement(sqlConfiguration()), sqlStatement(sqlConfiguration()));
+        return List.of(sqlStatement(sqlConfiguration()), sqlStatement(otherName(sqlConfiguration())));
     }
 
     public static List<SqlStatement> sqlStatementWithCustomConverter() {
@@ -32,11 +32,18 @@ public final class SqlConfigurations {
     }
 
     public static List<SqlStatement> sqlStatementsWithCustomConverter() {
-        return List.of(sqlStatement(withCustomConverter()), sqlStatement(withCustomConverter()));
+        return List.of(sqlStatement(withCustomConverter()), sqlStatement(otherName(withCustomConverter())));
     }
 
     public static List<SqlStatement> sqlStatementsWithMixedConverter() {
-        return List.of(sqlStatement(sqlConfiguration()), sqlStatement(withCustomConverter()));
+        return List.of(sqlStatement(sqlConfiguration()), sqlStatement(otherName(withCustomConverter())));
+    }
+
+    /**
+     * Two statements of one repository need names of their own, or their constants would collide.
+     */
+    private static SqlConfiguration otherName(final SqlConfiguration configuration) {
+        return SqlConfiguration.copyOf(configuration).withName("otherData");
     }
 
     public static SqlStatement sqlStatement(final SqlConfiguration configuration) {
