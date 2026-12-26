@@ -21,10 +21,7 @@ import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
-import static java.util.function.Predicate.not;
 
 /**
  * Default SQL statement parser.
@@ -36,6 +33,8 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
     private static final String OPTIMIZER_HINT_START = "/*+";
     private static final String BLOCK_COMMENT_END = "*/";
     private static final String NEWLINE = "\n";
+    private static final Pattern LINE_ENDING = Pattern.compile("\\r\\n?");
+    private static final String SENTINEL = "x";
     private static final char BYTE_ORDER_MARK = '\uFEFF';
     private static final String YOSQL_PRAGMA = SQL_COMMENT_PREFIX + "@yosql";
     private static final Pattern CUSTOM_SQL_STATEMENT_SEPARATOR = Pattern.compile(
@@ -63,8 +62,8 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
     public Stream<SqlStatement> parse(final Path source) {
         try {
             final var charset = files.sqlFilesCharset();
-            final var rawText = withoutByteOrderMark(Files.readString(source, charset));
-            final var skippedText = withoutPragmas(withoutHeader(rawText));
+            final var rawText = withLineFeeds(withoutByteOrderMark(Files.readString(source, charset)));
+            final var skippedText = withoutHeader(rawText);
             final var splitter = getStatementSplitter(rawText);
             // Sequential, and deliberately so. The index counts a statement's position in its file,
             // and a method's name is built from it when several share a name — so which statement
@@ -72,10 +71,12 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
             // scheduler decides that, and the same file produces `getX2` for one statement body on
             // one run and for another on the next. The work per file is a string split; the walk
             // over files is already parallel, and that is where the parallelism belongs.
+            // A chunk that holds only comments is no statement, so it is dropped ahead of the counter:
+            // numbering it would rename the methods of the statements below it.
             final var counter = new AtomicInteger(1);
             return splitStatements(splitter, skippedText)
                     .map(String::strip)
-                    .filter(not(String::isBlank))
+                    .filter(DefaultSqlStatementParser::containsSql)
                     .map(statement -> parseStatement(source, statement, counter.getAndIncrement()))
                     .toList()
                     .stream();
@@ -111,8 +112,8 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
     // visible for testing
     Pattern getStatementSplitter(final String text) {
         final var customStatementSeparator = CUSTOM_SQL_STATEMENT_SEPARATOR.matcher(text);
-        // Stripped because the pragma runs to the end of the line, and on a file with CRLF endings
-        // that is a trailing carriage return — which, matched literally, is part of the separator.
+        // Stripped because the pragma runs to the end of the line, and a space left there is not part
+        // of the separator.
         return customStatementSeparator.find()
                 ? splitter(customStatementSeparator.group(1).strip(), "the @yosql sqlStatementSeparator pragma")
                 : defaultStatementSplitter;
@@ -148,18 +149,26 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
     }
 
     /**
-     * Drops the {@code --@yosql} lines.
+     * Ends every line with a line feed, whatever the editor wrote.
      *
-     * <p>A pragma configures the parse rather than being part of any statement, and it is written
-     * above the first one. Left in the text it sits at the head of that statement's chunk, and a
-     * chunk is either a statement or it is not — so the statement underneath the pragma would be
-     * discarded along with it, without a word. Whether the separator happens to cut the pragma line
-     * loose is not something a statement's fate should depend on.</p>
+     * <p>A line comment is masked up to the next line feed, so in a file that ends its lines with a
+     * carriage return alone the first {@code --} would hide everything below it. A separator that
+     * spans lines is likewise written with line feeds and has to match a file from Windows.</p>
      */
-    private static String withoutPragmas(final String text) {
-        return text.lines()
-                .filter(line -> !line.stripLeading().startsWith(YOSQL_PRAGMA))
-                .collect(Collectors.joining(NEWLINE));
+    private static String withLineFeeds(final String text) {
+        return LINE_ENDING.matcher(text).replaceAll(NEWLINE);
+    }
+
+    /**
+     * Tells a statement from a chunk that holds nothing but comments.
+     *
+     * <p>The sentinel on a line of its own is masked when a comment is still open at the end of the
+     * chunk. Databases disagree about where such a comment ends - they nest in PostgreSQL and do not
+     * in MySQL - so it may hide a statement, and the chunk is kept.</p>
+     */
+    private static boolean containsSql(final String chunk) {
+        final var masked = SqlText.maskLiteralsAndComments(chunk + NEWLINE + SENTINEL);
+        return !SENTINEL.equals(masked.strip());
     }
 
     /**
@@ -225,6 +234,10 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
      * invalid YAML — failing the build with a complaint about the note rather than about the
      * statement — or, worse, valid: {@code -- vendor: MySQL} written as a remark quietly became the
      * setting, and the line disappeared from the SQL either way.</p>
+     *
+     * <p>Blank lines, bare {@code --} lines and {@code --@yosql} pragmas carry no configuration and are
+     * skipped in the front matter. Below it they stay, because a string literal may span lines, and
+     * then each of them is part of the value the author wrote.</p>
      */
     private void splitUpYamlAndSql(
             final String rawStatement,
@@ -234,18 +247,16 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
              final var buffer = new BufferedReader(reader)) {
             var inFrontMatter = true;
             for (final var line : buffer.lines().toList()) {
-                if (line.isBlank() || line.startsWith(YOSQL_PRAGMA)) {
+                final var isComment = line.startsWith(SQL_COMMENT_PREFIX);
+                if (inFrontMatter && (line.isBlank()
+                        || line.stripLeading().startsWith(YOSQL_PRAGMA)
+                        || SQL_COMMENT_PREFIX.equals(line.stripTrailing()))) {
                     continue;
                 }
-                final var isComment = line.startsWith(SQL_COMMENT_PREFIX);
                 if (!isComment) {
                     inFrontMatter = false;
                 }
-                if (isComment && SQL_COMMENT_PREFIX.equals(line.strip())) {
-                    // An empty comment line: no YAML, and nothing a reader loses from the SQL.
-                    continue;
-                }
-                if (isComment && inFrontMatter) {
+                if (inFrontMatter) {
                     yaml.accept(line.substring(2));
                     yaml.accept(NEWLINE);
                 } else {

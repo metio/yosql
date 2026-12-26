@@ -9,10 +9,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import wtf.metio.yosql.codegen.logging.LoggingObjectMother;
+import wtf.metio.yosql.codegen.orchestration.ExecutionErrors;
 import wtf.metio.yosql.codegen.orchestration.OrchestrationObjectMother;
 import wtf.metio.yosql.internals.testing.configs.ConverterConfigurations;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -301,6 +304,161 @@ class DefaultSqlStatementParserTest {
                     () -> assertTrue(statements.getFirst().getRawStatement().contains("-- vendor: MySQL"),
                             () -> "and the line belongs to the statement:\n"
                                     + statements.getFirst().getRawStatement()));
+        }
+
+    }
+
+    @Nested
+    @DisplayName("the lines around and inside a statement")
+    class Lines {
+
+        private static final String FRONT_MATTER = """
+                -- name: findTenant
+                -- returning: multiple
+                -- repository: com.example.persistence.TenantRepository
+                """;
+
+        private static final String UNNAMED_FRONT_MATTER = """
+                -- returning: multiple
+                -- repository: com.example.persistence.TenantRepository
+                """;
+
+        @TempDir
+        Path directory;
+
+        private ExecutionErrors errors;
+        private DefaultSqlStatementParser parser;
+
+        @BeforeEach
+        void setUp() {
+            errors = OrchestrationObjectMother.executionErrors();
+            parser = parser(FilesConfigurations.defaults());
+        }
+
+        private DefaultSqlStatementParser parser(final FilesConfiguration files) {
+            return new DefaultSqlStatementParser(
+                    LoggingObjectMother.logger(),
+                    FilesObjectMother.sqlConfigurationFactory(
+                            RepositoriesConfigurations.defaults(),
+                            ConverterConfigurations.withConverters(),
+                            errors),
+                    files,
+                    errors);
+        }
+
+        private List<SqlStatement> parse(final String content) throws IOException {
+            final var file = directory.resolve("findTenant.sql");
+            Files.writeString(file, content);
+            return parser.parse(file).toList();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {
+                "-- end of tenant queries",
+                "-- vim: set ft=sql :",
+                "/* end of tenant queries */",
+                "-- first\n  -- second",
+        })
+        @DisplayName("a comment after the last separator is not a statement")
+        void shouldIgnoreATrailingComment(final String comment) throws IOException {
+            final var statements = parse(FRONT_MATTER + "select id from tenant;\n" + comment + "\n");
+
+            assertAll(
+                    () -> assertFalse(errors.hasErrors(), "the comment was read as front matter"),
+                    () -> assertEquals(1, statements.size()),
+                    () -> assertEquals("findTenant", statements.getFirst().getName()));
+        }
+
+        @Test
+        @DisplayName("a comment between two statements does not take a number from them")
+        void shouldNotNumberACommentBetweenStatements() throws IOException {
+            final var statements = parse(UNNAMED_FRONT_MATTER + "select id from tenant;\n"
+                    + "-- remark\n;\n"
+                    + UNNAMED_FRONT_MATTER + "select name from tenant;\n");
+
+            assertAll(
+                    () -> assertFalse(errors.hasErrors(), "the comment was read as front matter"),
+                    () -> assertEquals(List.of("findTenant", "findTenant2"),
+                            statements.stream().map(SqlStatement::getName).toList()));
+        }
+
+        @Test
+        @DisplayName("a blank line and a bare -- inside a string literal are part of the string")
+        void shouldKeepBlankAndBareCommentLinesInALiteral() throws IOException {
+            final var statements = parse(FRONT_MATTER + "select 'a\n\nb\n--\nc' from tenant\n");
+
+            assertEquals("select 'a\n\nb\n--\nc' from tenant",
+                    statements.getFirst().getRawStatement().strip());
+        }
+
+        @Test
+        @DisplayName("a pragma inside a string literal is part of the string")
+        void shouldKeepAPragmaLineInALiteral() throws IOException {
+            final var statements = parse("--@yosql sqlStatementSeparator: ;;\n\n"
+                    + FRONT_MATTER + "select 'a\n--@yosql x\nb' from tenant;;\n");
+
+            assertAll(
+                    () -> assertEquals(1, statements.size()),
+                    () -> assertEquals("select 'a\n--@yosql x\nb' from tenant",
+                            statements.getFirst().getRawStatement().strip()));
+        }
+
+        @Test
+        @DisplayName("Windows line endings do not reach the SQL")
+        void shouldNormaliseWindowsLineEndings() throws IOException {
+            final var statements = parse(("--@yosql sqlStatementSeparator: ;;\n\n"
+                    + FRONT_MATTER + "select id\nfrom tenant;;\n\n"
+                    + FRONT_MATTER.replace("findTenant", "findAccount") + "select id\nfrom account;;\n")
+                    .replace("\n", "\r\n"));
+
+            assertAll(
+                    () -> assertEquals(List.of("findTenant", "findAccount"),
+                            statements.stream().map(SqlStatement::getName).toList()),
+                    () -> assertEquals("select id\nfrom tenant\n", statements.getFirst().getRawStatement()),
+                    () -> assertEquals("select id\nfrom account\n", statements.getLast().getRawStatement()));
+        }
+
+        @Test
+        @DisplayName("a carriage return alone ends a line")
+        void shouldReadCarriageReturnLineEndings() throws IOException {
+            final var statements = parse((FRONT_MATTER + "select id\nfrom tenant;\n"
+                    + FRONT_MATTER.replace("findTenant", "findAccount") + "select id\nfrom account;\n")
+                    .replace('\n', '\r'));
+
+            assertAll(
+                    () -> assertEquals(List.of("findTenant", "findAccount"),
+                            statements.stream().map(SqlStatement::getName).toList()),
+                    () -> assertEquals("select id\nfrom tenant\n", statements.getFirst().getRawStatement()),
+                    () -> assertEquals("select id\nfrom account\n", statements.getLast().getRawStatement()));
+        }
+
+        @Test
+        @DisplayName("a separator that holds a line break matches Windows line endings")
+        void shouldMatchAMultiLineSeparatorInAWindowsFile() throws IOException {
+            parser = parser(FilesConfiguration.copyOf(FilesConfigurations.defaults())
+                    .withSqlStatementSeparator("\n/\n"));
+
+            final var statements = parse((FRONT_MATTER + "select id from tenant\n/\n"
+                    + FRONT_MATTER.replace("findTenant", "findAccount") + "select id from account\n/\n")
+                    .replace("\n", "\r\n"));
+
+            assertAll(
+                    () -> assertEquals(List.of("findTenant", "findAccount"),
+                            statements.stream().map(SqlStatement::getName).toList()),
+                    () -> assertEquals("select id from tenant\n", statements.getFirst().getRawStatement()));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"/* a /* b */", "/* todo"})
+        @DisplayName("a block comment that is never closed does not hide the statement below it")
+        void shouldKeepAStatementBelowAnOpenBlockComment(final String comment) throws IOException {
+            final var statements = parse(FRONT_MATTER + comment + "\nselect 1;\n");
+
+            assertAll(
+                    () -> assertEquals(1, statements.size()),
+                    () -> assertEquals("findTenant", statements.getFirst().getName()),
+                    () -> assertTrue(statements.getFirst().getRawStatement().contains("select 1"),
+                            statements.getFirst().getRawStatement()));
         }
 
     }
