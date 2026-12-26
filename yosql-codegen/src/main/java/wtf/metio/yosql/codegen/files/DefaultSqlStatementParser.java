@@ -33,6 +33,8 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
     private static final String OPTIMIZER_HINT_START = "/*+";
     private static final String BLOCK_COMMENT_END = "*/";
     private static final String NEWLINE = "\n";
+    private static final Pattern LINE_ENDING = Pattern.compile("\\r\\n?");
+    private static final String SENTINEL = "x";
     private static final char BYTE_ORDER_MARK = '\uFEFF';
     private static final String YOSQL_PRAGMA = SQL_COMMENT_PREFIX + "@yosql";
     private static final Pattern CUSTOM_SQL_STATEMENT_SEPARATOR = Pattern.compile(
@@ -60,7 +62,7 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
     public Stream<SqlStatement> parse(final Path source) {
         try {
             final var charset = files.sqlFilesCharset();
-            final var rawText = withoutByteOrderMark(Files.readString(source, charset));
+            final var rawText = withLineFeeds(withoutByteOrderMark(Files.readString(source, charset)));
             final var skippedText = withoutHeader(rawText);
             final var splitter = getStatementSplitter(rawText);
             // Sequential, and deliberately so. The index counts a statement's position in its file,
@@ -110,8 +112,8 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
     // visible for testing
     Pattern getStatementSplitter(final String text) {
         final var customStatementSeparator = CUSTOM_SQL_STATEMENT_SEPARATOR.matcher(text);
-        // Stripped because the pragma runs to the end of the line, and on a file with CRLF endings
-        // that is a trailing carriage return — which, matched literally, is part of the separator.
+        // Stripped because the pragma runs to the end of the line, and a space left there is not part
+        // of the separator.
         return customStatementSeparator.find()
                 ? splitter(customStatementSeparator.group(1).strip(), "the @yosql sqlStatementSeparator pragma")
                 : defaultStatementSplitter;
@@ -146,8 +148,27 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
         return rawText.isEmpty() || rawText.charAt(0) != BYTE_ORDER_MARK ? rawText : rawText.substring(1);
     }
 
+    /**
+     * Ends every line with a line feed, whatever the editor wrote.
+     *
+     * <p>A line comment is masked up to the next line feed, so in a file that ends its lines with a
+     * carriage return alone the first {@code --} would hide everything below it. A separator that
+     * spans lines is likewise written with line feeds and has to match a file from Windows.</p>
+     */
+    private static String withLineFeeds(final String text) {
+        return LINE_ENDING.matcher(text).replaceAll(NEWLINE);
+    }
+
+    /**
+     * Tells a statement from a chunk that holds nothing but comments.
+     *
+     * <p>The sentinel on a line of its own is masked when a comment is still open at the end of the
+     * chunk. Databases disagree about where such a comment ends - they nest in PostgreSQL and do not
+     * in MySQL - so it may hide a statement, and the chunk is kept.</p>
+     */
     private static boolean containsSql(final String chunk) {
-        return !SqlText.maskLiteralsAndComments(chunk).isBlank();
+        final var masked = SqlText.maskLiteralsAndComments(chunk + NEWLINE + SENTINEL);
+        return !SENTINEL.equals(masked.strip());
     }
 
     /**

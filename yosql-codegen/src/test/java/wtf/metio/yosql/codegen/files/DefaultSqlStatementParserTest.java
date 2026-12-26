@@ -332,13 +332,17 @@ class DefaultSqlStatementParserTest {
         @BeforeEach
         void setUp() {
             errors = OrchestrationObjectMother.executionErrors();
-            parser = new DefaultSqlStatementParser(
+            parser = parser(FilesConfigurations.defaults());
+        }
+
+        private DefaultSqlStatementParser parser(final FilesConfiguration files) {
+            return new DefaultSqlStatementParser(
                     LoggingObjectMother.logger(),
                     FilesObjectMother.sqlConfigurationFactory(
                             RepositoriesConfigurations.defaults(),
                             ConverterConfigurations.withConverters(),
                             errors),
-                    FilesConfigurations.defaults(),
+                    files,
                     errors);
         }
 
@@ -412,6 +416,49 @@ class DefaultSqlStatementParserTest {
                             statements.stream().map(SqlStatement::getName).toList()),
                     () -> assertEquals("select id\nfrom tenant\n", statements.getFirst().getRawStatement()),
                     () -> assertEquals("select id\nfrom account\n", statements.getLast().getRawStatement()));
+        }
+
+        @Test
+        @DisplayName("a carriage return alone ends a line")
+        void shouldReadCarriageReturnLineEndings() throws IOException {
+            final var statements = parse((FRONT_MATTER + "select id\nfrom tenant;\n"
+                    + FRONT_MATTER.replace("findTenant", "findAccount") + "select id\nfrom account;\n")
+                    .replace('\n', '\r'));
+
+            assertAll(
+                    () -> assertEquals(List.of("findTenant", "findAccount"),
+                            statements.stream().map(SqlStatement::getName).toList()),
+                    () -> assertEquals("select id\nfrom tenant\n", statements.getFirst().getRawStatement()),
+                    () -> assertEquals("select id\nfrom account\n", statements.getLast().getRawStatement()));
+        }
+
+        @Test
+        @DisplayName("a separator that holds a line break matches Windows line endings")
+        void shouldMatchAMultiLineSeparatorInAWindowsFile() throws IOException {
+            parser = parser(FilesConfiguration.copyOf(FilesConfigurations.defaults())
+                    .withSqlStatementSeparator("\n/\n"));
+
+            final var statements = parse((FRONT_MATTER + "select id from tenant\n/\n"
+                    + FRONT_MATTER.replace("findTenant", "findAccount") + "select id from account\n/\n")
+                    .replace("\n", "\r\n"));
+
+            assertAll(
+                    () -> assertEquals(List.of("findTenant", "findAccount"),
+                            statements.stream().map(SqlStatement::getName).toList()),
+                    () -> assertEquals("select id from tenant\n", statements.getFirst().getRawStatement()));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"/* a /* b */", "/* todo"})
+        @DisplayName("a block comment that is never closed does not hide the statement below it")
+        void shouldKeepAStatementBelowAnOpenBlockComment(final String comment) throws IOException {
+            final var statements = parse(FRONT_MATTER + comment + "\nselect 1;\n");
+
+            assertAll(
+                    () -> assertEquals(1, statements.size()),
+                    () -> assertEquals("findTenant", statements.getFirst().getName()),
+                    () -> assertTrue(statements.getFirst().getRawStatement().contains("select 1"),
+                            statements.getFirst().getRawStatement()));
         }
 
     }
