@@ -21,10 +21,7 @@ import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
-import static java.util.function.Predicate.not;
 
 /**
  * Default SQL statement parser.
@@ -64,7 +61,7 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
         try {
             final var charset = files.sqlFilesCharset();
             final var rawText = withoutByteOrderMark(Files.readString(source, charset));
-            final var skippedText = withoutPragmas(withoutHeader(rawText));
+            final var skippedText = withoutHeader(rawText);
             final var splitter = getStatementSplitter(rawText);
             // Sequential, and deliberately so. The index counts a statement's position in its file,
             // and a method's name is built from it when several share a name — so which statement
@@ -72,10 +69,12 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
             // scheduler decides that, and the same file produces `getX2` for one statement body on
             // one run and for another on the next. The work per file is a string split; the walk
             // over files is already parallel, and that is where the parallelism belongs.
+            // A chunk that holds only comments is no statement, so it is dropped ahead of the counter:
+            // numbering it would rename the methods of the statements below it.
             final var counter = new AtomicInteger(1);
             return splitStatements(splitter, skippedText)
                     .map(String::strip)
-                    .filter(not(String::isBlank))
+                    .filter(DefaultSqlStatementParser::containsSql)
                     .map(statement -> parseStatement(source, statement, counter.getAndIncrement()))
                     .toList()
                     .stream();
@@ -147,19 +146,8 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
         return rawText.isEmpty() || rawText.charAt(0) != BYTE_ORDER_MARK ? rawText : rawText.substring(1);
     }
 
-    /**
-     * Drops the {@code --@yosql} lines.
-     *
-     * <p>A pragma configures the parse rather than being part of any statement, and it is written
-     * above the first one. Left in the text it sits at the head of that statement's chunk, and a
-     * chunk is either a statement or it is not — so the statement underneath the pragma would be
-     * discarded along with it, without a word. Whether the separator happens to cut the pragma line
-     * loose is not something a statement's fate should depend on.</p>
-     */
-    private static String withoutPragmas(final String text) {
-        return text.lines()
-                .filter(line -> !line.stripLeading().startsWith(YOSQL_PRAGMA))
-                .collect(Collectors.joining(NEWLINE));
+    private static boolean containsSql(final String chunk) {
+        return !SqlText.maskLiteralsAndComments(chunk).isBlank();
     }
 
     /**
@@ -225,6 +213,10 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
      * invalid YAML — failing the build with a complaint about the note rather than about the
      * statement — or, worse, valid: {@code -- vendor: MySQL} written as a remark quietly became the
      * setting, and the line disappeared from the SQL either way.</p>
+     *
+     * <p>Blank lines, bare {@code --} lines and {@code --@yosql} pragmas carry no configuration and are
+     * skipped in the front matter. Below it they stay, because a string literal may span lines, and
+     * then each of them is part of the value the author wrote.</p>
      */
     private void splitUpYamlAndSql(
             final String rawStatement,
@@ -234,18 +226,16 @@ public final class DefaultSqlStatementParser implements SqlStatementParser {
              final var buffer = new BufferedReader(reader)) {
             var inFrontMatter = true;
             for (final var line : buffer.lines().toList()) {
-                if (line.isBlank() || line.startsWith(YOSQL_PRAGMA)) {
+                final var isComment = line.startsWith(SQL_COMMENT_PREFIX);
+                if (inFrontMatter && (line.isBlank()
+                        || line.stripLeading().startsWith(YOSQL_PRAGMA)
+                        || SQL_COMMENT_PREFIX.equals(line.stripTrailing()))) {
                     continue;
                 }
-                final var isComment = line.startsWith(SQL_COMMENT_PREFIX);
                 if (!isComment) {
                     inFrontMatter = false;
                 }
-                if (isComment && SQL_COMMENT_PREFIX.equals(line.strip())) {
-                    // An empty comment line: no YAML, and nothing a reader loses from the SQL.
-                    continue;
-                }
-                if (isComment && inFrontMatter) {
+                if (inFrontMatter) {
                     yaml.accept(line.substring(2));
                     yaml.accept(NEWLINE);
                 } else {

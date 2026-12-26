@@ -6,6 +6,7 @@
 package wtf.metio.yosql.codegen.files;
 
 import wtf.metio.yosql.codegen.logging.LoggingObjectMother;
+import wtf.metio.yosql.codegen.orchestration.ExecutionErrors;
 import wtf.metio.yosql.codegen.orchestration.OrchestrationObjectMother;
 import wtf.metio.yosql.internals.testing.configs.FilesConfigurations;
 import wtf.metio.yosql.codegen.records.JavaSourceParser;
@@ -60,15 +61,26 @@ public final class FilesObjectMother {
     }
 
     public static SqlConfigurationParser sqlConfigurationParser() {
-        return new DefaultSqlConfigurationParser(OrchestrationObjectMother.executionErrors());
+        return sqlConfigurationParser(OrchestrationObjectMother.executionErrors());
+    }
+
+    public static SqlConfigurationParser sqlConfigurationParser(final ExecutionErrors errors) {
+        return new DefaultSqlConfigurationParser(errors);
     }
 
     public static SqlConfigurationFactory sqlConfigurationFactory(
             final RepositoriesConfiguration repositories,
             final ConverterConfiguration converter) {
+        return sqlConfigurationFactory(repositories, converter, OrchestrationObjectMother.executionErrors());
+    }
+
+    public static SqlConfigurationFactory sqlConfigurationFactory(
+            final RepositoriesConfiguration repositories,
+            final ConverterConfiguration converter,
+            final ExecutionErrors errors) {
         return new DefaultSqlConfigurationFactory(
                 LoggingObjectMother.logger(),
-                sqlConfigurationParser(),
+                sqlConfigurationParser(errors),
                 methodSettingsConfigurer(repositories),
                 methodNameConfigurer(repositories),
                 methodNameValidator(repositories),
