@@ -234,9 +234,9 @@ A vendor also decides what two spellings mean:
 
 - Oracle's `date` carries a time of day, so it reads as a `LocalDateTime`. Everywhere else, and
   without a vendor, `date` is a `LocalDate`.
-- MySQL's and MariaDB's `tinyint(1)` is how they spell `boolean`, so it reads as one. With
-  `unsigned` or `zerofill`, or any other width, a `tinyint` is a `byte`. Without a vendor it is
-  untyped.
+- MySQL's and MariaDB's `tinyint(1)` is how they spell `boolean`, so it reads as one.
+  `tinyint(1) unsigned` and `tinyint(1) zerofill` are a `byte`, as are a plain `tinyint` and a
+  `tinyint` with another width. Without a vendor, all of them are untyped.
 
 A run says which columns that leaves untyped, so the question does not have to be guessed at:
 
