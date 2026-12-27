@@ -230,6 +230,14 @@ and `longtext` — resolve only once something declares the vendor. Until then t
 described but untyped: parameters naming them need their type written out, and
 `generateResultRowType` will not write the record.
 
+A vendor also decides what two spellings mean:
+
+- Oracle's `date` carries a time of day, so it reads as a `LocalDateTime`. Everywhere else, and
+  without a vendor, `date` is a `LocalDate`.
+- MySQL's and MariaDB's `tinyint(1)` is how they spell `boolean`, so it reads as one.
+  `tinyint(1) unsigned` and `tinyint(1) zerofill` are a `byte`, as are a plain `tinyint` and a
+  `tinyint` with another width. Without a vendor, all of them are untyped.
+
 A run says which columns that leaves untyped, so the question does not have to be guessed at:
 
 ```text

@@ -31,13 +31,16 @@ public record Column(String name, String sqlType, boolean nullable) {
 
     /**
      * @return the type without its length, precision or scale — {@code varchar(64)} is a
-     *         {@code varchar} as far as the Java type is concerned
+     *         {@code varchar} as far as the Java type is concerned. {@code unsigned} and
+     *         {@code zerofill} go with a width they follow, so {@code int(11) unsigned} is an
+     *         {@code int}; without a width they stay, because {@code int unsigned} is a type of its
+     *         own that nothing maps
      */
     public String baseType() {
         // Removed rather than cut at, because a standard type carries its precision in the middle:
         // `timestamp(6) with time zone` is a timestamptz, and cutting at the parenthesis would leave
         // a plain `timestamp` — a different Java type, and the spelling pg_dump writes.
-        return sqlType.replaceAll("\\([^)]*\\)", " ")
+        return sqlType.replaceAll("\\([^)]*\\)(\\s+(unsigned|zerofill)\\b)*", " ")
                 .replaceAll("\\s+", " ")
                 .strip();
     }

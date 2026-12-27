@@ -30,7 +30,8 @@ import java.util.UUID;
  * <p>Databases spell the same type differently, and some spell different types the same. The base
  * map is standard SQL plus the spellings almost everyone shares; a vendor adds or overrides on top,
  * keyed by the name the JDBC driver reports, which is the same name a statement's
- * {@code vendor} is matched against.</p>
+ * {@code vendor} is matched against. An entry may carry a width where the width changes the Java
+ * type, as {@code tinyint(1)} does, and such an entry matches only that exact spelling.</p>
  *
  * <p>Nullability decides boxing. A {@code not null} column becomes a primitive where one exists,
  * because it cannot hold a null and a primitive says so; a nullable column becomes the boxed type,
@@ -102,6 +103,9 @@ public final class SqlTypes {
                     Map.entry("jsonb", STRING),
                     Map.entry("citext", STRING)),
             "mysql", Map.ofEntries(
+                    // How `boolean` is spelled in `show create table` and mysqldump. The driver
+                    // returns a Boolean for the signed spelling only.
+                    Map.entry("tinyint(1)", TypeName.BOOLEAN),
                     Map.entry("tinyint", TypeName.BYTE),
                     Map.entry("mediumint", TypeName.INT),
                     Map.entry("datetime", LOCAL_DATE_TIME),
@@ -113,6 +117,8 @@ public final class SqlTypes {
                     Map.entry("longblob", BYTES),
                     Map.entry("json", STRING)),
             "mariadb", Map.of(
+                    // A boolean for the same reason it is one in MySQL.
+                    "tinyint(1)", TypeName.BOOLEAN,
                     "tinyint", TypeName.BYTE,
                     "datetime", LOCAL_DATE_TIME,
                     "longtext", STRING,
@@ -122,6 +128,8 @@ public final class SqlTypes {
                     "varchar_ignorecase", STRING,
                     "json", STRING),
             "oracle", Map.ofEntries(
+                    // Carries a time of day, and the driver reads it as a timestamp.
+                    Map.entry("date", LOCAL_DATE_TIME),
                     Map.entry("varchar2", STRING),
                     Map.entry("nvarchar2", STRING),
                     Map.entry("number", BIG_DECIMAL),
@@ -138,7 +146,6 @@ public final class SqlTypes {
                     Map.entry("money", BIG_DECIMAL),
                     Map.entry("smallmoney", BIG_DECIMAL),
                     Map.entry("uniqueidentifier", UUID_TYPE),
-                    Map.entry("nvarchar(max)", STRING),
                     Map.entry("bit", TypeName.BOOLEAN)));
 
     private SqlTypes() {
@@ -151,15 +158,20 @@ public final class SqlTypes {
      * @return the Java type that column reads into, or empty when nothing here recognises it
      */
     public static Optional<TypeName> javaType(final Column column, final Optional<String> vendor) {
-        return lookup(column.baseType(), vendor)
+        return lookup(column, vendor)
                 .map(type -> column.nullable() ? box(type) : type);
     }
 
-    private static Optional<TypeName> lookup(final String baseType, final Optional<String> vendor) {
+    private static Optional<TypeName> lookup(final Column column, final Optional<String> vendor) {
         return vendor.map(name -> name.toLowerCase(Locale.ROOT).strip())
                 .map(BY_VENDOR::get)
-                .map(types -> types.get(baseType))
-                .or(() -> Optional.ofNullable(STANDARD.get(baseType)));
+                .flatMap(types -> lookup(column, types))
+                .or(() -> lookup(column, STANDARD));
+    }
+
+    private static Optional<TypeName> lookup(final Column column, final Map<String, TypeName> types) {
+        return Optional.ofNullable(types.get(column.sqlType()))
+                .or(() -> Optional.ofNullable(types.get(column.baseType())));
     }
 
     /**

@@ -276,8 +276,21 @@ public final class CatalogReader {
 
     private static Column column(final ColumnDefinition definition) {
         return new Column(Catalog.unquote(definition.getColumnName()),
-                String.valueOf(definition.getColDataType()),
+                typeOf(definition),
                 nullable(definition.getColumnSpecs()));
+    }
+
+    /**
+     * JSqlParser keeps {@code unsigned} and {@code zerofill} in the type of {@code int unsigned} but
+     * moves them to the specs of {@code int(11) unsigned}. They are put back, because a signed
+     * {@code tinyint(1)} is a boolean and an unsigned one is a number.
+     */
+    private static String typeOf(final ColumnDefinition definition) {
+        final var type = new StringBuilder(String.valueOf(definition.getColDataType()));
+        Optional.ofNullable(definition.getColumnSpecs()).orElse(List.of()).stream()
+                .takeWhile(spec -> "unsigned".equalsIgnoreCase(spec) || "zerofill".equalsIgnoreCase(spec))
+                .forEach(spec -> type.append(' ').append(spec));
+        return type.toString();
     }
 
     /**
