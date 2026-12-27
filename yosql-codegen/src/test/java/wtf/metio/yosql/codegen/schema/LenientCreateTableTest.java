@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -77,6 +78,36 @@ class LenientCreateTableTest {
                             table.column("joined_at").orElseThrow().sqlType()),
                     () -> assertEquals("numeric", table.column("share").orElseThrow().baseType()),
                     () -> assertTrue(table.column("share").orElseThrow().nullable()));
+        }
+
+        @Test
+        @DisplayName("unsigned and zerofill stay part of the type")
+        void shouldKeepIntegerAttributes() {
+            final var table = CatalogReader.read(List.of("""
+                    create table t (
+                        a tinyint(1) not null,
+                        b tinyint(1) UNSIGNED not null,
+                        c tinyint(1) zerofill,
+                        d tinyint(4) not null,
+                        e int(11) unsigned not null,
+                        f int references x (id) on delete set null
+                    )""")).table("t").orElseThrow();
+
+            assertAll(
+                    () -> assertColumn(table, "a", "tinyint(1)", "boolean"),
+                    () -> assertColumn(table, "b", "tinyint(1) unsigned", "byte"),
+                    () -> assertColumn(table, "c", "tinyint(1) zerofill", "java.lang.Byte"),
+                    () -> assertColumn(table, "d", "tinyint(4)", "byte"),
+                    () -> assertColumn(table, "e", "int(11) unsigned", "int"));
+        }
+
+        private static void assertColumn(
+                final Table table, final String name, final String sqlType, final String javaType) {
+            final var column = table.column(name).orElseThrow();
+            assertAll(name,
+                    () -> assertEquals(sqlType, column.sqlType()),
+                    () -> assertEquals(javaType, SqlTypes.javaType(column, Optional.of("MySQL"))
+                            .map(Object::toString).orElse("<unknown>")));
         }
 
         @Test

@@ -12,6 +12,31 @@ tags:
 
 What each release needs from you, when it needs anything. Releases not listed here are drop-in.
 
+## 2027.1.8
+
+### Oracle `date` reads as `LocalDateTime`, MySQL `tinyint(1)` as `boolean`
+
+An Oracle `date` holds a time of day, and mapping it to `LocalDate` lost it. With the vendor
+`Oracle` it now maps to `LocalDateTime`. MySQL and MariaDB spell `boolean` as `tinyint(1)`, and
+their drivers return a `Boolean` for it, so with either vendor it now maps to `boolean`, or to
+`Boolean` where the column is nullable. `tinyint(1) unsigned` and `tinyint(1) zerofill` stay a
+`byte`, as does every other `tinyint`.
+
+If your schema has such columns, check these places:
+
+- Inferred parameter types and the components of generated result records change with the column.
+  Code that passes a `LocalDate` or a `byte`, or reads one back, stops compiling at that call.
+- A record you wrote yourself with a `LocalDate` over an Oracle `date`, or a `byte` over a signed
+  `tinyint(1)`, now draws the schema mismatch warning, and fails the build where `validation` is
+  `ERROR`. Change the component to the new type.
+- A statement that names no vendor, and infers a type from a `date` column declared both in Oracle
+  DDL and in DDL without a vendor, now fails because the two disagree. Write one statement per
+  vendor, or write the type out in the statement's front matter.
+
+An integer with a width followed by `unsigned` or `zerofill`, such as `int(11) unsigned`, now has the
+same type whether or not `YoSQL` could parse the whole `create table` around it. Previously such a
+column was untyped in a table that was only partly understood.
+
 ## 2026.9.8
 
 ### Converters are generated beside your repositories

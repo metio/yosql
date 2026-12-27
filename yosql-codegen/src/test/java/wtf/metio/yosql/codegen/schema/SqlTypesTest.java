@@ -8,6 +8,8 @@ package wtf.metio.yosql.codegen.schema;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Optional;
 
@@ -26,6 +28,10 @@ class SqlTypesTest {
     private static String javaType(final String sqlType, final boolean nullable, final String vendor) {
         return SqlTypes.javaType(new Column("c", sqlType, nullable), Optional.of(vendor))
                 .map(Object::toString).orElse("<unknown>");
+    }
+
+    private static String baseType(final String sqlType) {
+        return new Column("c", sqlType, false).baseType();
     }
 
     @Nested
@@ -52,6 +58,15 @@ class SqlTypesTest {
                     () -> assertEquals("java.time.Instant", javaType("timestamp with time zone", false)),
                     () -> assertEquals("java.time.LocalDateTime", javaType("timestamp", false)),
                     () -> assertEquals("java.time.LocalDate", javaType("date", false)));
+        }
+
+        @Test
+        @DisplayName("the base type drops a width and the attributes that follow it")
+        void shouldDropAttributesWithTheWidth() {
+            assertAll(
+                    () -> assertEquals("tinyint", baseType("tinyint(1) unsigned zerofill")),
+                    () -> assertEquals("int unsigned", baseType("int unsigned")),
+                    () -> assertEquals("timestamp with time zone", baseType("timestamp(6) with time zone")));
         }
 
         @Test
@@ -122,6 +137,57 @@ class SqlTypesTest {
                     () -> assertEquals("java.util.UUID",
                             javaType("uniqueidentifier", false, "Microsoft SQL Server")),
                     () -> assertEquals("boolean", javaType("bit", false, "Microsoft SQL Server")));
+        }
+
+        @Test
+        @DisplayName("an Oracle date carries a time of day, and nobody else's does")
+        void shouldReadAnOracleDateWithItsTime() {
+            assertAll(
+                    () -> assertEquals("java.time.LocalDateTime", javaType("date", false, "Oracle")),
+                    () -> assertEquals("java.time.LocalDateTime", javaType("date", true, "Oracle")),
+                    () -> assertEquals("java.time.LocalDateTime", javaType("timestamp", false, "Oracle")),
+                    () -> assertEquals("java.time.LocalDate", javaType("date", false, "PostgreSQL")),
+                    () -> assertEquals("java.time.LocalDate", javaType("date", false)));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"MySQL", "MariaDB"})
+        @DisplayName("tinyint(1) is how a boolean is spelled")
+        void shouldReadTinyintOneAsBoolean(final String vendor) {
+            assertAll(
+                    () -> assertEquals("boolean", javaType("tinyint(1)", false, vendor)),
+                    () -> assertEquals("java.lang.Boolean", javaType("tinyint(1)", true, vendor)),
+                    () -> assertEquals("boolean", javaType("TINYINT (1)", false, vendor)));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"MySQL", "MariaDB"})
+        @DisplayName("any other tinyint is a number")
+        void shouldReadOtherTinyintsAsByte(final String vendor) {
+            assertAll(
+                    () -> assertEquals("byte", javaType("tinyint", false, vendor)),
+                    () -> assertEquals("byte", javaType("tinyint(4)", false, vendor)),
+                    () -> assertEquals("byte", javaType("tinyint(1) unsigned", false, vendor)),
+                    () -> assertEquals("byte", javaType("tinyint(1) zerofill", false, vendor)),
+                    () -> assertEquals("byte", javaType("tinyint(1) unsigned zerofill", false, vendor)));
+        }
+
+        @Test
+        @DisplayName("an attribute after a width leaves the type alone, one without a width does not")
+        void shouldReadAttributesAfterAWidth() {
+            assertAll(
+                    () -> assertEquals("int", javaType("int(11) unsigned", false, "MySQL")),
+                    () -> assertEquals("<unknown>", javaType("int unsigned", false, "MySQL")));
+        }
+
+        @Test
+        @DisplayName("a width means something only to the vendor that says so")
+        void shouldNotLeakWidthsAcrossVendors() {
+            assertAll(
+                    () -> assertEquals("short", javaType("tinyint(1)", false, "Microsoft SQL Server")),
+                    () -> assertEquals("java.lang.String",
+                            javaType("nvarchar(max)", false, "Microsoft SQL Server")),
+                    () -> assertEquals("<unknown>", javaType("tinyint(1)", false)));
         }
 
         @Test
