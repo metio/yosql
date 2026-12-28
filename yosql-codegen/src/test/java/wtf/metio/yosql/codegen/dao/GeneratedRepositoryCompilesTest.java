@@ -15,6 +15,7 @@ import wtf.metio.yosql.internals.testing.configs.LoggingConfigurations;
 import wtf.metio.yosql.internals.testing.configs.RepositoriesConfigurations;
 import wtf.metio.yosql.internals.testing.configs.SqlConfigurations;
 import wtf.metio.yosql.models.configuration.ReturningMode;
+import wtf.metio.yosql.models.configuration.SqlParameter;
 import wtf.metio.yosql.models.configuration.SqlStatementType;
 import wtf.metio.yosql.models.immutables.LoggingConfiguration;
 import wtf.metio.yosql.models.immutables.PackagedTypeSpec;
@@ -115,10 +116,21 @@ class GeneratedRepositoryCompilesTest {
      */
     static Stream<Arguments> shapes() {
         final var plain = SqlConfiguration.copyOf(SqlConfigurations.sqlConfiguration());
+        final var iterable = SqlParameter.builder()
+                .setName("ids")
+                .setType("java.lang.Iterable<java.lang.Long>")
+                .setIndices(new int[]{1})
+                .build();
         final var shapes = List.of(
                 Arguments.of("collection parameter",
                         plain.withParameters(SqlConfigurations.collectionParameter()),
                         "SELECT raw FROM table WHERE name in (:names);"),
+                Arguments.of("iterable collection parameter",
+                        plain.withParameters(iterable),
+                        "SELECT raw FROM table WHERE id in (:ids);"),
+                Arguments.of("negated iterable collection parameter",
+                        plain.withParameters(iterable),
+                        "SELECT raw FROM table WHERE id not in ('x', :ids);"),
                 Arguments.of("batch",
                         plain.withExecuteBatch(true),
                         "SELECT raw FROM table WHERE test = ? AND id = ?;"),

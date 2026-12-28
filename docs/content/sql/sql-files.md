@@ -88,7 +88,8 @@ The method takes a `List<UUID>`, and the query it runs has as many placeholders 
 as the caller passed. Every other parameter still lands on the placeholder the statement wrote it on,
 however long the list is. `List`, `Set`, `Collection` and `Iterable` all work; an array does not,
 because an array parameter is how a [batch statement](/configuration/sql/executebatch/) passes
-one value per execution.
+one value per execution. An `Iterable` is read once, into a list, before the query is built, so one that
+can only be iterated a single time works too.
 
 An **empty** collection matches no row, which is what `in` on an empty set means. Negated it is not:
 `not in` on an empty set matches *every* row, and no list of placeholders can say that — so a
