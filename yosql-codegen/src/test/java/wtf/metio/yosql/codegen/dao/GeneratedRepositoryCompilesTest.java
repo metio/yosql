@@ -19,6 +19,7 @@ import wtf.metio.yosql.models.configuration.SqlParameter;
 import wtf.metio.yosql.models.configuration.SqlStatementType;
 import wtf.metio.yosql.models.immutables.LoggingConfiguration;
 import wtf.metio.yosql.models.immutables.PackagedTypeSpec;
+import wtf.metio.yosql.models.immutables.RepositoriesConfiguration;
 import wtf.metio.yosql.models.immutables.SqlConfiguration;
 import wtf.metio.yosql.models.immutables.SqlStatement;
 
@@ -211,6 +212,54 @@ class GeneratedRepositoryCompilesTest {
                 () -> Assertions.assertTrue(errors.isEmpty(),
                         () -> "javac rejected the repository:\n" + String.join("\n", errors) + "\n\n" + source.code()),
                 () -> Assertions.assertTrue(source.code().contains("case \"DB2/LINUXX8664\":"), source::code));
+    }
+
+    /**
+     * The field holding the DataSource, the constructor parameter filling it and the methods using
+     * it come from different generators, which only javac sees together.
+     */
+    static Stream<Arguments> overloadSettings() {
+        final var base = SqlConfiguration.copyOf(SqlConfigurations.sqlConfiguration());
+        final var optedIn = base.withCreateConnection(false).withGenerateConnectionOverloads(true);
+        final var optedOut = base.withCreateConnection(false).withGenerateConnectionOverloads(false);
+        final var arguments = new ArrayList<Arguments>();
+        for (final var logging : loggingApis()) {
+            arguments.add(Arguments.of("one statement opts in logging=" + logging.api(),
+                    RepositoriesConfigurations.withoutConnectionOverloads(),
+                    List.of(optedIn), logging));
+            arguments.add(Arguments.of("one of two statements opts out logging=" + logging.api(),
+                    RepositoriesConfigurations.defaults(),
+                    List.of(optedOut, base.withName("queryOther")), logging));
+            arguments.add(Arguments.of("every statement opts out logging=" + logging.api(),
+                    RepositoriesConfigurations.defaults(),
+                    List.of(optedOut, optedOut.withName("queryOther")), logging));
+        }
+        return arguments.stream();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("overloadSettings")
+    @DisplayName("compiles a repository mixing overload settings")
+    void compilesMixedOverloadSettings(
+            final String description,
+            final RepositoriesConfiguration repositories,
+            final List<SqlConfiguration> configurations,
+            final LoggingConfiguration logging) {
+        final var source = repository(repositories, configurations, logging);
+        final var errors = JavaCompilation.errorsIn(List.of(CONVERTER, source));
+        Assertions.assertTrue(errors.isEmpty(),
+                () -> "javac rejected the repository generated for " + description + ":\n"
+                        + String.join("\n", errors) + "\n\n" + source.code());
+    }
+
+    private static JavaCompilation.Source repository(
+            final RepositoriesConfiguration repositories,
+            final List<SqlConfiguration> configurations,
+            final LoggingConfiguration logging) {
+        final var generated = DaoObjectMother
+                .repositoryGenerator(logging, repositories)
+                .generateRepositoryClass(REPOSITORY, statements(configurations));
+        return new JavaCompilation.Source(REPOSITORY, asSource(generated));
     }
 
     private static List<SqlStatement> statements(final List<SqlConfiguration> configurations) {

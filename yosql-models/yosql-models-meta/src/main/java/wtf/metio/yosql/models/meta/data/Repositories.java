@@ -448,7 +448,11 @@ public final class Repositories extends AbstractConfigurationGroup {
                         [transactions](../../../sql/transactions/).
 
                         Turning this off generates only the shape
-                        [createConnection](../createconnection/) selects, one method per statement.""")
+                        [createConnection](../createconnection/) selects, one method per statement.
+
+                        A statement setting this in its front matter decides for itself alone, whatever the
+                        repository-wide value is. A repository whose statements all end up taking their connection
+                        from the caller has no `DataSource` constructor parameter.""")
                 .addExamples(ConfigurationExample.builder()
                         .setValue("true")
                         .setDescription("The default. Each statement is reachable both ways:")

@@ -73,21 +73,6 @@ public final class DefaultMethodsGenerator implements MethodsGenerator {
         return documented(methods);
     }
 
-    /**
-     * The connection shapes a statement is generated in.
-     *
-     * <p>Where a statement gets its connection is a property of the call site rather than of the
-     * statement: the same query is read on its own by one caller and inside a transaction another
-     * caller already opened by the next. Both shapes are therefore generated as overloads of one
-     * name, and {@code createConnection} only decides which one exists when that is turned off.</p>
-     */
-    private List<Boolean> connectionShapes(final SqlConfiguration configuration) {
-        if (repositories.generateConnectionOverloads()) {
-            return List.of(Boolean.TRUE, Boolean.FALSE);
-        }
-        return List.of(configuration.createConnection().orElse(Boolean.TRUE));
-    }
-
     @Override
     public Iterable<MethodSpec> asMethods(final List<SqlStatement> statements) {
         final var methods = new ArrayList<MethodSpec>(statements.size());
@@ -145,7 +130,7 @@ public final class DefaultMethodsGenerator implements MethodsGenerator {
                 .stream()
                 .flatMap(statementsWithSameName -> {
                     final var configuration = SqlConfiguration.fromStatements(statementsWithSameName);
-                    return connectionShapes(configuration).stream()
+                    return RepositoryConnections.shapes(repositories, configuration).stream()
                             .map(createConnection -> generator.apply(
                                     SqlConfiguration.copyOf(configuration).withCreateConnection(createConnection),
                                     statementsWithSameName));
