@@ -308,6 +308,10 @@ ledger.insertLedgerEntryBatch(
         new long[]{500L, -200L, 1_000L});
 ```
 
+Every array holds one value per row, so all of them must be equally long. A batch method whose arrays
+differ in length throws an `IllegalArgumentException` naming the two parameters before it opens a
+connection.
+
 The return is the `int[]` the driver gives back, one entry per row. Turn batch methods off for a
 statement with `executeBatch: false` where they make no sense.
 

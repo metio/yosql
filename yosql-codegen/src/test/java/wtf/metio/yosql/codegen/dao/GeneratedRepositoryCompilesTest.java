@@ -122,6 +122,10 @@ class GeneratedRepositoryCompilesTest {
                 Arguments.of("batch",
                         plain.withExecuteBatch(true),
                         "SELECT raw FROM table WHERE test = ? AND id = ?;"),
+                Arguments.of("batch with three parameters",
+                        plain.withExecuteBatch(true).withParameters(SqlConfigurations.testParameter(),
+                                SqlConfigurations.idParameter(), SqlConfigurations.idOtherParameter()),
+                        "SELECT raw FROM table WHERE test = ? AND id = ? AND idOther = ?;"),
                 Arguments.of("unprepared statement without parameters",
                         plain.withParameters(List.of()).withUsePreparedStatement(false)
                                 .withType(SqlStatementType.WRITING).withReturningMode(ReturningMode.NONE),
