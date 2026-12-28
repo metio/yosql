@@ -7,6 +7,7 @@ package wtf.metio.yosql.codegen.blocks;
 
 import org.junit.jupiter.api.*;
 import wtf.metio.yosql.codegen.YoSqlVersion;
+import wtf.metio.yosql.codegen.orchestration.ExecutionErrors;
 import wtf.metio.yosql.internals.testing.configs.AnnotationsConfigurations;
 import wtf.metio.yosql.models.configuration.Annotation;
 import wtf.metio.yosql.models.configuration.AnnotationMember;
@@ -71,11 +72,13 @@ class DefaultAnnotationsTest {
     @DisplayName("")
     class UserGivenAnnotations {
 
+        private ExecutionErrors errors;
         private DefaultAnnotations generator;
 
         @BeforeEach
         void setUp() {
-            generator = new DefaultAnnotations(AnnotationsConfigurations.defaults(), executionErrors(), messages());
+            errors = executionErrors();
+            generator = new DefaultAnnotations(AnnotationsConfigurations.defaults(), errors, messages());
         }
 
         @Test
@@ -310,6 +313,33 @@ class DefaultAnnotationsTest {
             Assertions.assertTrue(spec.isPresent());
             Assertions.assertEquals("""
                     @com.example.Annotation(test = 'a')""", spec.get().toString());
+            Assertions.assertFalse(errors.hasErrors());
+        }
+
+        @Test
+        void asAnnotationSpecEscapesQuoteOfCharType() {
+            // given
+            final var annotation = charAnnotation("'");
+
+            // when
+            final var spec = generator.asAnnotationSpec(annotation);
+
+            // then
+            Assertions.assertTrue(spec.isPresent());
+            Assertions.assertEquals("""
+                    @com.example.Annotation(test = '\\'')""", spec.get().toString());
+            Assertions.assertFalse(errors.hasErrors());
+        }
+
+        private static Annotation charAnnotation(final String value) {
+            return Annotation.builder()
+                    .setType("com.example.Annotation")
+                    .addMembers(AnnotationMember.builder()
+                            .setKey("test")
+                            .setValue(value)
+                            .setType("char")
+                            .build())
+                    .build();
         }
 
         @Test
