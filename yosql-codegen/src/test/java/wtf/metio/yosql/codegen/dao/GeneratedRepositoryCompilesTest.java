@@ -132,8 +132,15 @@ class GeneratedRepositoryCompilesTest {
                         plain.withParameters(iterable),
                         "SELECT raw FROM table WHERE id not in ('x', :ids);"),
                 Arguments.of("batch",
-                        plain.withExecuteBatch(true),
+                        plain.withExecuteBatch(true)
+                                .withType(SqlStatementType.WRITING).withReturningMode(ReturningMode.NONE),
                         "SELECT raw FROM table WHERE test = ? AND id = ?;"),
+                Arguments.of("batch with three parameters",
+                        plain.withExecuteBatch(true)
+                                .withType(SqlStatementType.WRITING).withReturningMode(ReturningMode.NONE)
+                                .withParameters(SqlConfigurations.testParameter(),
+                                        SqlConfigurations.idParameter(), SqlConfigurations.idOtherParameter()),
+                        "SELECT raw FROM table WHERE test = ? AND id = ? AND idOther = ?;"),
                 Arguments.of("unprepared statement without parameters",
                         plain.withParameters(List.of()).withUsePreparedStatement(false)
                                 .withType(SqlStatementType.WRITING).withReturningMode(ReturningMode.NONE),
@@ -160,6 +167,11 @@ class GeneratedRepositoryCompilesTest {
             final String rawStatement,
             final LoggingConfiguration logging) {
         final var source = repository(configuration, logging, rawStatement);
+        // Only a writing statement gets a batch method, and a repository without one compiles just as well.
+        if (configuration.executeBatch().orElse(Boolean.FALSE)) {
+            Assertions.assertTrue(source.code().contains("int[] queryDataBatch("),
+                    () -> "no batch method was generated for " + description + ":\n" + source.code());
+        }
         final var errors = JavaCompilation.errorsIn(List.of(CONVERTER, source));
         Assertions.assertTrue(errors.isEmpty(),
                 () -> "javac rejected the repository generated for " + description + ":\n"

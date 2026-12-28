@@ -693,6 +693,9 @@ class DefaultWriteMethodGeneratorTest {
                     )
                     public final int[] queryDataBatch(final java.lang.Object[] test, final int[] id) {
                       LOG.entering("com.example.persistence.DataRepository", "queryDataBatch");
+                      if (id.length != test.length) {
+                        throw new java.lang.IllegalArgumentException("'id' has " + id.length + " elements but 'test' has " + test.length + ": a batch binds one element of each array per row, so all of them must be equally long.");
+                      }
                       try (final var connection = dataSource.getConnection()) {
                         final var query = QUERY_DATA;
                         LOG.finer(() -> java.lang.String.format("Picked query [%s]", "QUERY_DATA"));
@@ -746,6 +749,9 @@ class DefaultWriteMethodGeneratorTest {
                     public final int[] queryDataBatch(final java.sql.Connection connection,
                         final java.lang.Object[] test, final int[] id) {
                       LOG.entering("com.example.persistence.DataRepository", "queryDataBatch");
+                      if (id.length != test.length) {
+                        throw new java.lang.IllegalArgumentException("'id' has " + id.length + " elements but 'test' has " + test.length + ": a batch binds one element of each array per row, so all of them must be equally long.");
+                      }
                       try {
                         final var query = QUERY_DATA;
                         LOG.finer(() -> java.lang.String.format("Picked query [%s]", "QUERY_DATA"));

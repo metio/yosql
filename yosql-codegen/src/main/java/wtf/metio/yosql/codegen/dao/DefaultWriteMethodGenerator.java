@@ -168,7 +168,8 @@ public final class DefaultWriteMethodGenerator implements WriteMethodGenerator {
         final var builder = assembly
                 .start(configuration, statements, name, Constants.EXECUTE_BATCH,
                         parameters.asBatchParameterSpecs(configuration))
-                .returns(TypicalTypes.ARRAY_OF_INTS);
+                .returns(TypicalTypes.ARRAY_OF_INTS)
+                .addCode(BatchLengths.guard(configuration));
         assembly.openConnection(builder, configuration, statements)
                 .addCode(jdbc.createStatement(configuration))
                 .addCode(jdbc.prepareBatch(configuration))
