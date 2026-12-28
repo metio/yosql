@@ -12,6 +12,42 @@ tags:
 
 What each release needs from you, when it needs anything. Releases not listed here are drop-in.
 
+## 2027.1.8
+
+### Oracle `date` reads as `LocalDateTime`, MySQL `tinyint(1)` as `boolean`
+
+An Oracle `date` holds a time of day, and mapping it to `LocalDate` lost it. With the vendor
+`Oracle` it now maps to `LocalDateTime`. MySQL and MariaDB spell `boolean` as `tinyint(1)`, and
+their drivers return a `Boolean` for it, so with either vendor it now maps to `boolean`, or to
+`Boolean` where the column is nullable. `tinyint(1) unsigned` and `tinyint(1) zerofill` stay a
+`byte`, as do a plain `tinyint` and a `tinyint` with another width.
+
+If your schema has such columns, check these places:
+
+- Inferred parameter types and the components of generated result records change with the column.
+  Code that passes a `LocalDate` or a `byte`, or reads one back, stops compiling at that call.
+- A record you wrote yourself with a `LocalDate` over an Oracle `date`, or a `byte` over a signed
+  `tinyint(1)`, now draws the schema mismatch warning, and fails the build where `validation` is
+  `ERROR`. Change the component to the new type.
+- The same goes for a parameter named after such a column whose type is written in the front matter
+  as `LocalDate` or `byte`. Change it to the new type.
+- A statement that names no vendor can now fail because the databases disagree about a `date`
+  column. This needs DDL marked for Oracle and DDL marked for at least one other vendor, and a table
+  with a `date` column that both have, even if that table is declared only once, without a vendor.
+
+The last case fails in two places, and one statement per vendor settles both:
+
+- Inferring parameters fails when any parameter of the statement has no type in the front matter,
+  even if no parameter is named after the `date` column. Writing out the type of every parameter
+  also avoids it, unless one of them is named after the `date` column: its type then mismatches one
+  of the databases.
+- `generateResultRowType` fails when the statement selects the `date` column. Front matter cannot
+  settle that one.
+
+An integer with a width followed by `unsigned` or `zerofill`, such as `int(11) unsigned`, now has the
+same type whether or not `YoSQL` could parse the whole `create table` around it. Previously such a
+column was untyped in a table that was only partly understood.
+
 ## 2026.9.8
 
 ### Converters are generated beside your repositories

@@ -8,9 +8,11 @@ package wtf.metio.yosql.codegen.dao;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterSpec;
 import com.palantir.javapoet.TypeName;
+import wtf.metio.yosql.codegen.exceptions.MissingParameterNameException;
 import wtf.metio.yosql.codegen.files.SqlStatementParser;
 import wtf.metio.yosql.codegen.files.SqlText;
 import wtf.metio.yosql.internals.javapoet.TypeGuesser;
+import wtf.metio.yosql.models.configuration.GeneratedNames;
 import wtf.metio.yosql.models.configuration.SqlParameter;
 import wtf.metio.yosql.models.immutables.SqlConfiguration;
 
@@ -52,6 +54,14 @@ public final class InLists {
             "java.util.Collection", "java.util.List", "java.util.Set", "java.lang.Iterable",
             "Collection", "List", "Set", "Iterable");
 
+    /**
+     * The members of {@link #COLLECTIONS} that are not a {@link java.util.Collection}.
+     */
+    private static final Set<String> ITERABLES = Set.of("java.lang.Iterable", "Iterable");
+
+    private static final Pattern ENDS_WITH_NOT_IN =
+            Pattern.compile("\\bnot\\s+in\\s*$", Pattern.CASE_INSENSITIVE);
+
     private InLists() {
         // utility class
     }
@@ -60,14 +70,35 @@ public final class InLists {
      * @return whether the values of this parameter each need a placeholder of their own
      */
     public static boolean expands(final SqlParameter parameter) {
+        return rawType(parameter).filter(COLLECTIONS::contains).isPresent();
+    }
+
+    /**
+     * An {@code Iterable} knows neither its size nor whether it is empty, and may only be readable
+     * once, while the generated code needs the size before it binds the values. Such a parameter is
+     * read into a list first.
+     *
+     * @return whether the values of this parameter have to be read into a local list
+     */
+    public static boolean materialises(final SqlParameter parameter) {
+        return rawType(parameter).filter(ITERABLES::contains).isPresent();
+    }
+
+    /**
+     * @return the identifier the generated code reads the values of this parameter from
+     */
+    public static String valuesName(final SqlParameter parameter) {
+        final var name = parameter.name().orElseThrow(MissingParameterNameException::new);
+        return materialises(parameter) ? name + GeneratedNames.PARAMETER_SUFFIX : name;
+    }
+
+    private static Optional<String> rawType(final SqlParameter parameter) {
         return parameter.type()
                 .map(String::strip)
                 .map(type -> {
                     final var generic = type.indexOf('<');
                     return generic < 0 ? type : type.substring(0, generic).strip();
-                })
-                .filter(COLLECTIONS::contains)
-                .isPresent();
+                });
     }
 
     /**
@@ -151,15 +182,6 @@ public final class InLists {
     }
 
     /**
-     * Whether an empty collection would be read as {@code not in (null)}, which excludes every row
-     * rather than none of them.
-     *
-     * <p>{@code in} on an empty set matches nothing and {@code null} says exactly that, so the empty
-     * case needs no special handling there. Negated, the same expansion is not merely unhelpful but
-     * wrong, and a list of placeholders cannot say "every row" — so a statement that would hit it
-     * says so when it is called rather than quietly returning nothing.</p>
-     */
-    /**
      * The helper that turns a count into that many placeholders.
      */
     public static MethodSpec expansion() {
@@ -183,12 +205,50 @@ public final class InLists {
                 .build();
     }
 
+    /**
+     * Whether an empty collection would be read as {@code not in (null)}, which excludes every row
+     * rather than none of them.
+     *
+     * <p>{@code in} on an empty set matches nothing and {@code null} says exactly that, so the empty
+     * case needs no special handling there. Negated, the same expansion is not merely unhelpful but
+     * wrong, and a list of placeholders cannot say "every row" — so a statement that would hit it
+     * says so when it is called rather than quietly returning nothing.</p>
+     *
+     * <p>An occurrence of the parameter is negated when {@code not in} precedes the innermost
+     * parenthesis around it, wherever in the list it sits, and one negated occurrence is enough.
+     * Literals and comments do not count. {@code not (x in (:ids))} is not recognised.</p>
+     */
     public static boolean isNegated(final String rawStatement, final String parameter) {
-        return Pattern.compile("\\bnot\\s+in\\s*\\(\\s*:" + Pattern.quote(parameter) + "\\b",
-                        Pattern.CASE_INSENSITIVE)
-                .matcher(rawStatement)
-                .find();
+        final var masked = SqlText.maskLiteralsAndComments(rawStatement);
+        final var matcher = SqlStatementParser.NAMED_PARAMETER_PATTERN.matcher(masked);
+        while (matcher.find()) {
+            if (matcher.group().substring(1).equals(parameter)) {
+                final var open = enclosingParenthesis(masked, matcher.start());
+                if (open >= 0 && ENDS_WITH_NOT_IN.matcher(masked.substring(0, open)).find()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
+    /**
+     * @return the index of the innermost parenthesis open at the given position, or -1 for none
+     */
+    private static int enclosingParenthesis(final String masked, final int position) {
+        var closed = 0;
+        for (var index = position - 1; index >= 0; index--) {
+            final var character = masked.charAt(index);
+            if (character == ')') {
+                closed++;
+            } else if (character == '(') {
+                if (closed == 0) {
+                    return index;
+                }
+                closed--;
+            }
+        }
+        return -1;
+    }
 
 }

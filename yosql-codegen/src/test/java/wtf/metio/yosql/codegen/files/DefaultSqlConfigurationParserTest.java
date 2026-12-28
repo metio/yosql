@@ -310,6 +310,26 @@ class DefaultSqlConfigurationParserTest {
     }
 
     @Test
+    void shouldParseGenerateConnectionOverloadsEnabled() {
+        final var yaml = """
+                generateConnectionOverloads: true
+                """;
+        final var config = parser.parseConfig(SOURCE, yaml);
+        assertTrue(config.generateConnectionOverloads().isPresent());
+        assertTrue(config.generateConnectionOverloads().get());
+    }
+
+    @Test
+    void shouldParseGenerateConnectionOverloadsDisabled() {
+        final var yaml = """
+                generateConnectionOverloads: false
+                """;
+        final var config = parser.parseConfig(SOURCE, yaml);
+        assertTrue(config.generateConnectionOverloads().isPresent());
+        assertFalse(config.generateConnectionOverloads().get());
+    }
+
+    @Test
     void shouldParseUsePreparedStatementEnabled() {
         final var yaml = """
                 usePreparedStatement: true

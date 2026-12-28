@@ -62,6 +62,25 @@ class InListsTest {
         }
 
         @Test
+        @DisplayName("an Iterable, which is read into a list because it has no size of its own")
+        void iterables() {
+            for (final var type : List.of("java.lang.Iterable<java.lang.Long>", "Iterable<Long>")) {
+                assertTrue(InLists.expands(parameter("ids", type, 1)), type);
+                assertTrue(InLists.materialises(parameter("ids", type, 1)), type);
+                assertEquals("idsParameter", InLists.valuesName(parameter("ids", type, 1)), type);
+            }
+        }
+
+        @Test
+        @DisplayName("a collection with a size of its own is read as it is")
+        void sizedCollections() {
+            for (final var type : List.of("java.util.List<java.lang.Long>", "Set<Long>", "Collection<Long>")) {
+                assertFalse(InLists.materialises(parameter("ids", type, 1)), type);
+                assertEquals("ids", InLists.valuesName(parameter("ids", type, 1)), type);
+            }
+        }
+
+        @Test
         @DisplayName("a collection is compared against its column one value at a time")
         void elementType() {
             assertEquals("java.util.UUID",
@@ -158,6 +177,48 @@ class InListsTest {
             final var sql = "select id from tenant where id in (:ids) and slug not in (:slugs)";
             assertFalse(InLists.isNegated(sql, "ids"));
             assertTrue(InLists.isNegated(sql, "slugs"));
+        }
+
+        @Test
+        @DisplayName("is found wherever in the list the collection sits")
+        void findsNegationAnywhereInTheList() {
+            assertTrue(InLists.isNegated("select id from t where s not in ('x', :ids)", "ids"));
+            assertTrue(InLists.isNegated("select id from t where s NOT IN (:a, :ids)", "ids"));
+            assertTrue(InLists.isNegated("select id from t where s not in (lower(')'), :ids)", "ids"));
+            assertTrue(InLists.isNegated("select id from t where s not /* all */ in (:ids)", "ids"));
+        }
+
+        @Test
+        @DisplayName("is not found in a comment")
+        void ignoresComments() {
+            assertFalse(InLists.isNegated("select id from t where id in (:ids) -- not in (:ids)", "ids"));
+            assertFalse(InLists.isNegated("select id from t where id in (:ids) /* not in (:ids) */", "ids"));
+        }
+
+        @Test
+        @DisplayName("is decided by the innermost list, not by one around it")
+        void readsTheInnermostList() {
+            assertFalse(InLists.isNegated(
+                    "select id from t where id not in (select id from u where k in (:ids))", "ids"));
+        }
+
+        @Test
+        @DisplayName("matches the name exactly")
+        void matchesTheWholeName() {
+            assertFalse(InLists.isNegated("select id from t where id not in (:idsOther)", "ids"));
+            assertFalse(InLists.isNegated("select id from t where id not in (:IDS)", "ids"));
+        }
+
+        @Test
+        @DisplayName("counts when any occurrence of the name is negated")
+        void findsAnyNegatedOccurrence() {
+            assertTrue(InLists.isNegated("select id from t where id in (:ids) or k not in (1, :ids)", "ids"));
+        }
+
+        @Test
+        @DisplayName("does not count outside of any parenthesis")
+        void ignoresBareParameters() {
+            assertFalse(InLists.isNegated("select id from t where k not in (1) and id = :ids", "ids"));
         }
 
     }

@@ -33,6 +33,7 @@ public final class DefaultMethodSettingsConfigurer implements MethodSettingsConf
         adapted = usePreparedStatement(adapted);
         adapted = writesReturnUpdateCount(adapted);
         adapted = createConnection(adapted);
+        adapted = generateConnectionOverloads(adapted);
         return adapted;
     }
 
@@ -114,6 +115,15 @@ public final class DefaultMethodSettingsConfigurer implements MethodSettingsConf
         if (configuration.createConnection().isEmpty()) {
             return SqlConfiguration.copyOf(configuration)
                     .withCreateConnection(repositories.createConnection());
+        }
+        return configuration;
+    }
+
+    // visible for testing
+    SqlConfiguration generateConnectionOverloads(final SqlConfiguration configuration) {
+        if (configuration.generateConnectionOverloads().isEmpty()) {
+            return SqlConfiguration.copyOf(configuration)
+                    .withGenerateConnectionOverloads(repositories.generateConnectionOverloads());
         }
         return configuration;
     }

@@ -208,6 +208,25 @@ class DefaultMethodSettingsConfigurerTest {
     }
 
     @Test
+    void generateConnectionOverloadsKeep() {
+        final var original = SqlConfiguration.builder()
+                .setGenerateConnectionOverloads(false)
+                .build();
+        final var adapted = configurer.generateConnectionOverloads(original);
+        assertEquals(original.generateConnectionOverloads(), adapted.generateConnectionOverloads());
+    }
+
+    @Test
+    void generateConnectionOverloadsChange() {
+        final var original = SqlConfiguration.builder()
+                // .setGenerateConnectionOverloads(false) // value is NOT set
+                .build();
+        final var adapted = configurer.generateConnectionOverloads(original);
+        assertTrue(adapted.generateConnectionOverloads().isPresent());
+        assertEquals(repositories.generateConnectionOverloads(), adapted.generateConnectionOverloads().get());
+    }
+
+    @Test
     void keepSettings() {
         final var original = SqlConfiguration.builder()
                 .setType(SqlStatementType.CALLING)
