@@ -63,11 +63,22 @@ final class CharLiterals {
             case '\r' -> "\\r";
             case '\'' -> "\\'";
             case '\\' -> "\\\\";
-            // a lone surrogate has no encoding, so writing it raw would replace it in the file
-            default -> Character.isISOControl(character) || Character.isSurrogate(character)
+            default -> needsUnicodeEscape(character)
                     ? String.format("\\u%04x", (int) character)
                     : String.valueOf(character);
         };
+    }
+
+    /**
+     * A lone surrogate has no encoding, so writing it raw would replace it in the file. JavaPoet
+     * splits the code it emits at the line and the paragraph separator, which would break the
+     * literal across two lines.
+     */
+    private static boolean needsUnicodeEscape(final char character) {
+        return Character.isISOControl(character)
+                || Character.isSurrogate(character)
+                || character == 0x2028
+                || character == 0x2029;
     }
 
 }
