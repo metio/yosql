@@ -141,7 +141,9 @@ public final class Sql extends AbstractConfigurationGroup {
                         You can specify the fully qualified name of the repository that should contain your statement, or
                         you can just specify the name of the class and `YoSQL` will add the
                         [base package name](../../repositories/basepackagename/) and the `Repository` suffix
-                        for you.""")
+                        for you. Each part between the dots has to be a Java identifier. Packages start with a lowercase
+                        letter and the class starts with an uppercase letter. `YoSQL` refuses any other value with an
+                        error that names the file.""")
                 .addTags(Tags.FRONT_MATTER)
                 .addImmutableMethods(immutableMethod(ClassName.get(String.class), name, description))
                 .build();

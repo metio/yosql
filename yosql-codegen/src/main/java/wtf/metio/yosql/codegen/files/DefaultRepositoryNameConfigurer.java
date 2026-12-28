@@ -6,6 +6,7 @@
 package wtf.metio.yosql.codegen.files;
 
 import org.slf4j.cal10n.LocLogger;
+import wtf.metio.yosql.codegen.exceptions.UnusableDeclaredRepositoryNameException;
 import wtf.metio.yosql.codegen.exceptions.UnusableRepositoryNameException;
 import wtf.metio.yosql.codegen.lifecycle.RepositoryLifecycle;
 import wtf.metio.yosql.internals.jdk.Strings;
@@ -55,14 +56,15 @@ public final class DefaultRepositoryNameConfigurer implements RepositoryNameConf
 
     // visible for testing
     String repositoryClassName(final SqlConfiguration configuration, final Path source) {
-        final var repository = userDefinedRepository(configuration)
+        final var repository = userDefinedRepository(configuration, source)
                 .orElseGet(() -> calculateRepositoryName(source));
         logger.debug(RepositoryLifecycle.REPOSITORY_NAME_RESULT, repository);
         return repository;
     }
 
     // visible for testing
-    Optional<String> userDefinedRepository(final SqlConfiguration configuration) {
+    Optional<String> userDefinedRepository(final SqlConfiguration configuration, final Path source) {
+        configuration.repository().ifPresent(repository -> requireDeclaredJavaName(repository, source));
         return configuration.repository()
                 .map(this::repositoryWithNameSuffix)
                 .map(this::repositoryInBasePackage);
@@ -115,10 +117,36 @@ public final class DefaultRepositoryNameConfigurer implements RepositoryNameConf
     // visible for testing
     static void requireJavaName(final String dottedName, final Path source) {
         for (final var segment : dottedName.split("\\.", -1)) {
-            if (segment.isEmpty() || !SourceVersion.isIdentifier(segment) || SourceVersion.isKeyword(segment)) {
+            if (!isJavaName(segment)) {
                 throw new UnusableRepositoryNameException(source, segment);
             }
         }
+    }
+
+    /**
+     * Checks a {@code repository:} entry as it was written. The base package is not part of what is
+     * checked, because a statement cannot be at fault for a setting it does not make.
+     *
+     * <p>Case is part of the check because it is all that tells a package from a class once the name
+     * is one string: the generators read it back with JavaPoet's {@code ClassName.bestGuess}, which
+     * takes the first part starting with an uppercase letter for the outermost class.</p>
+     */
+    // visible for testing
+    static void requireDeclaredJavaName(final String repository, final Path source) {
+        final var parts = repository.split("\\.", -1);
+        for (var index = 0; index < parts.length; index++) {
+            final var part = parts[index];
+            final var isClass = index == parts.length - 1;
+            if (!isJavaName(part) || !(isClass
+                    ? Character.isUpperCase(part.codePointAt(0))
+                    : Character.isLowerCase(part.codePointAt(0)))) {
+                throw new UnusableDeclaredRepositoryNameException(source, repository, part);
+            }
+        }
+    }
+
+    private static boolean isJavaName(final String segment) {
+        return !segment.isEmpty() && SourceVersion.isIdentifier(segment) && !SourceVersion.isKeyword(segment);
     }
 
     // visible for testing
@@ -179,7 +207,7 @@ public final class DefaultRepositoryNameConfigurer implements RepositoryNameConf
 
     private Optional<String> repositoryInterfaceName(final SqlConfiguration configuration, final Path source) {
         if (repositories.generateInterfaces()) {
-            final var repositoryClass = userDefinedRepository(configuration)
+            final var repositoryClass = userDefinedRepository(configuration, source)
                     .orElseGet(() -> calculateRepositoryName(source));
             final var repositoryInterface = interfaceName(repositoryClass);
             logger.debug(RepositoryLifecycle.REPOSITORY_INTERFACE_RESULT, repositoryInterface);

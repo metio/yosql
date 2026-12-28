@@ -10,7 +10,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import wtf.metio.yosql.codegen.logging.LoggingObjectMother;
+import wtf.metio.yosql.codegen.exceptions.UnusableDeclaredRepositoryNameException;
 import wtf.metio.yosql.codegen.exceptions.UnusableRepositoryNameException;
 import wtf.metio.yosql.internals.testing.configs.FilesConfigurations;
 import wtf.metio.yosql.models.immutables.FilesConfiguration;
@@ -22,6 +26,7 @@ import java.nio.file.Paths;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -78,6 +83,90 @@ class DefaultRepositoryNameConfigurerTest {
 
         assertThrows(UnusableRepositoryNameException.class,
                 () -> configurer.repositoryClassName(config, source));
+    }
+
+    @Test
+    @DisplayName("a repository in front matter with a keyword as a package is refused by file and value")
+    void userDefinedRepositoryWithKeywordPackage() {
+        final var config = SqlConfiguration.builder().setRepository("com.example.package.Users").build();
+        final var source = inputBaseDirectory.resolve("test.sql");
+
+        final var thrown = assertThrows(UnusableDeclaredRepositoryNameException.class,
+                () -> configurer.repositoryClassName(config, source));
+        assertAll(
+                () -> assertTrue(thrown.getMessage().contains(source.toString()), thrown::getMessage),
+                () -> assertTrue(thrown.getMessage().contains("com.example.package.Users"), thrown::getMessage),
+                () -> assertTrue(thrown.getMessage().contains("'package'"), thrown::getMessage));
+    }
+
+    @Test
+    @DisplayName("a repository in front matter that is no identifier is refused without blaming the directory")
+    void userDefinedRepositoryWithInvalidIdentifier() {
+        final var config = SqlConfiguration.builder().setRepository("user-accounts").build();
+        final var source = inputBaseDirectory.resolve("test.sql");
+
+        final var thrown = assertThrows(UnusableDeclaredRepositoryNameException.class,
+                () -> configurer.repositoryClassName(config, source));
+        assertAll(
+                () -> assertTrue(thrown.getMessage().contains(source.toString()), thrown::getMessage),
+                () -> assertTrue(thrown.getMessage().contains("'user-accounts'"), thrown::getMessage),
+                () -> assertFalse(thrown.getMessage().contains("directory"), thrown::getMessage));
+    }
+
+    @Test
+    @DisplayName("a package in front matter that reads like a class is refused by file and value")
+    void userDefinedRepositoryWithUpperCasePackage() {
+        final var config = SqlConfiguration.builder().setRepository("com.Example.Users").build();
+        final var source = inputBaseDirectory.resolve("test.sql");
+
+        final var thrown = assertThrows(UnusableDeclaredRepositoryNameException.class,
+                () -> configurer.repositoryClassName(config, source));
+        assertAll(
+                () -> assertTrue(thrown.getMessage().contains(source.toString()), thrown::getMessage),
+                () -> assertTrue(thrown.getMessage().contains("'com.Example.Users'"), thrown::getMessage),
+                () -> assertTrue(thrown.getMessage().contains("'Example'"), thrown::getMessage));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "int", "_", "com..Users", "com.example.", ".Users", "Users.",
+            "users", "com.example.users", "$Users", "_Users", "intRepository",
+            "com.Example.Users", "_internal.Users"})
+    @DisplayName("a repository in front matter has to be packages and a class in every part")
+    void userDefinedRepositoryWithUnusablePart(final String repository) {
+        final var config = SqlConfiguration.builder().setRepository(repository).build();
+        final var source = inputBaseDirectory.resolve("test.sql");
+
+        assertThrows(UnusableDeclaredRepositoryNameException.class,
+                () -> configurer.repositoryClassName(config, source));
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource({
+            "Users, com.example.persistence.UsersRepository",
+            "Outer$Inner, com.example.persistence.Outer$InnerRepository",
+            "com.example.persistence.YourRepository, com.example.persistence.YourRepository",
+            "AdminRepository, com.example.persistence.AdminRepository",
+            "var.Users, com.example.persistence.var.UsersRepository"
+    })
+    @DisplayName("a repository in front matter that is a Java name is put under the base package")
+    void userDefinedRepository(final String repository, final String expected) {
+        final var config = SqlConfiguration.builder().setRepository(repository).build();
+
+        assertEquals(expected, configurer.repositoryClassName(config, inputBaseDirectory.resolve("test.sql")));
+    }
+
+    @Test
+    @DisplayName("a usable repository in front matter is not blamed for an unusable base package")
+    void userDefinedRepositoryInUnusableBasePackage() {
+        configurer = new DefaultRepositoryNameConfigurer(
+                LoggingObjectMother.logger(),
+                files,
+                RepositoriesConfiguration.builder().setBasePackageName("com.example.package").build());
+        final var config = SqlConfiguration.builder().setRepository("Users").build();
+
+        assertEquals("com.example.package.UsersRepository",
+                configurer.repositoryClassName(config, inputBaseDirectory.resolve("test.sql")));
     }
 
     @Test
@@ -141,10 +230,6 @@ class DefaultRepositoryNameConfigurerTest {
         assertEquals("TestsuffixRepository",
                 configurer.repositoryWithNameSuffix("Testsuffix"));
     }
-
-
-
-
 
     @Test
     void repositoryInBasePackage() {
@@ -290,7 +375,6 @@ class DefaultRepositoryNameConfigurerTest {
         assertEquals("com.example.persistence.Repository",
                 altered.repository().orElseThrow());
     }
-
 
     @Test
     @DisplayName("an interface is the repository without the suffix that made it a repository")
