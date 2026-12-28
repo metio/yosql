@@ -404,7 +404,8 @@ public final class DefaultJdbcBlocks implements JdbcBlocks {
                 .forEach(parameter -> {
                     final var type = parameter.typeName().orElseThrow(MissingParameterTypeNameException::new);
                     final var name = parameter.name().orElseThrow(MissingParameterNameException::new);
-                    builder.add("\n$>.replace($S, $L)$<", ":" + name, asText.apply(type, name));
+                    builder.add("\n$>.replace($S, $L)$<", ":" + name,
+                            asText.apply(type, InLists.valuesName(parameter)));
                 });
         builder.add(";\n");
         builder.add(logging.executingQuery());
@@ -578,10 +579,20 @@ public final class DefaultJdbcBlocks implements JdbcBlocks {
         final var config = statement.getConfiguration();
         final var builder = CodeBlock.builder();
         final var expanded = InLists.placeholderOrder(config).stream().filter(InLists::expands).toList();
-        for (final var parameter : expanded) {
-            final var name = parameter.name().orElseThrow(MissingParameterNameException::new);
+        // Once per parameter rather than once per placeholder: a parameter named twice is read into
+        // one local and guarded once.
+        final var distinct = new LinkedHashMap<String, SqlParameter>();
+        expanded.forEach(parameter -> distinct.putIfAbsent(
+                parameter.name().orElseThrow(MissingParameterNameException::new), parameter));
+        for (final var entry : distinct.entrySet()) {
+            final var name = entry.getKey();
+            final var values = InLists.valuesName(entry.getValue());
+            if (InLists.materialises(entry.getValue())) {
+                builder.addStatement(variables.inline(List.class, values,
+                        "$T.stream($N.spliterator(), false).toList()", StreamSupport.class, name));
+            }
             if (InLists.isNegated(statement.getRawStatement(), name)) {
-                builder.beginControlFlow("if ($N.isEmpty())", name)
+                builder.beginControlFlow("if ($N.isEmpty())", values)
                         .addStatement("throw new $T($S)", IllegalArgumentException.class,
                                 ("'" + name + "' must not be empty: 'not in' on an empty set matches every "
                                         + "row, and that cannot be written as a list of placeholders."))
@@ -592,7 +603,7 @@ public final class DefaultJdbcBlocks implements JdbcBlocks {
         for (var index = 0; index < expanded.size(); index++) {
             expression.add(" + $N($N.size()) + $N[$L]",
                     InLists.EXPANSION_METHOD,
-                    expanded.get(index).name().orElseThrow(MissingParameterNameException::new),
+                    InLists.valuesName(expanded.get(index)),
                     constant,
                     index + 1);
         }
@@ -653,7 +664,7 @@ public final class DefaultJdbcBlocks implements JdbcBlocks {
                                 .map(converted -> CodeBlock.of("$N", converted.boundName()))
                                 .orElseGet(() -> CodeBlock.of("$N", element)));
                 builder.add(controlFlows.forLoop(
-                        code("final var $N : $N", element, name), body.build()));
+                        code("final var $N : $N", element, InLists.valuesName(parameter)), body.build()));
             } else {
                 builder.addStatement("$N.setObject($N++, $L)", GeneratedNames.STATEMENT,
                         GeneratedNames.JDBC_INDEX, bound.get(name));
