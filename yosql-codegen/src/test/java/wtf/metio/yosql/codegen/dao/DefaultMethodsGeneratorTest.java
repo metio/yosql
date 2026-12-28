@@ -44,11 +44,21 @@ class DefaultMethodsGeneratorTest {
                 && method.parameters().getFirst().type().toString().equals(Connection.class.getName());
     }
 
+    private static List<SqlStatement> statementWith(final boolean createConnection, final boolean overloads) {
+        return statementWith(SqlConfiguration.copyOf(SqlConfigurations.sqlConfiguration())
+                .withCreateConnection(createConnection)
+                .withGenerateConnectionOverloads(overloads));
+    }
+
     private static List<SqlStatement> statementWith(final boolean createConnection) {
+        return statementWith(SqlConfiguration.copyOf(SqlConfigurations.sqlConfiguration())
+                .withCreateConnection(createConnection));
+    }
+
+    private static List<SqlStatement> statementWith(final SqlConfiguration configuration) {
         return List.of(SqlStatement.builder()
                 .setSourcePath(java.nio.file.Path.of("src", "main", "yosql", "queryData.sql"))
-                .setConfiguration(SqlConfiguration.copyOf(SqlConfigurations.sqlConfiguration())
-                        .withCreateConnection(createConnection))
+                .setConfiguration(configuration)
                 .setRawStatement("SELECT raw FROM table WHERE test = ? AND id = ?;")
                 .build());
     }
@@ -119,6 +129,54 @@ class DefaultMethodsGeneratorTest {
             assertAll(
                     () -> assertEquals(1, methods.size()),
                     () -> assertTrue(takesConnection(methods.getFirst())));
+        }
+
+    }
+
+    @Nested
+    @DisplayName("with overloads set in the front matter")
+    class FrontMatterOverloads {
+
+        @Test
+        @DisplayName("a statement opting out generates only the shape opening a connection")
+        void shouldOptOutWithOpeningShape() {
+            final var methods = methodsOf(RepositoriesConfigurations.defaults(), statementWith(true, false));
+
+            assertAll(
+                    () -> assertEquals(1, methods.size()),
+                    () -> assertFalse(takesConnection(methods.getFirst())));
+        }
+
+        @Test
+        @DisplayName("a statement opting out generates only the shape taking a connection")
+        void shouldOptOutWithGivenShape() {
+            final var methods = methodsOf(RepositoriesConfigurations.defaults(), statementWith(false, false));
+
+            assertAll(
+                    () -> assertEquals(1, methods.size()),
+                    () -> assertTrue(takesConnection(methods.getFirst())));
+        }
+
+        @Test
+        @DisplayName("a statement opting in generates both shapes")
+        void shouldOptIn() {
+            final var methods = methodsOf(
+                    RepositoriesConfigurations.withoutConnectionOverloads(), statementWith(true, true));
+
+            assertAll(
+                    () -> assertEquals(2, methods.size()),
+                    () -> assertEquals(1, methods.stream().filter(DefaultMethodsGeneratorTest::takesConnection).count()));
+        }
+
+        @Test
+        @DisplayName("a statement without the key follows the repository")
+        void shouldFallBackToTheRepository() {
+            final var statements = statementWith(true);
+
+            assertAll(
+                    () -> assertTrue(statements.getFirst().getConfiguration().generateConnectionOverloads().isEmpty()),
+                    () -> assertEquals(1, methodsOf(
+                            RepositoriesConfigurations.withoutConnectionOverloads(), statements).size()));
         }
 
     }
