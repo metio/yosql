@@ -23,6 +23,7 @@ import java.util.Optional;
 
 import static wtf.metio.yosql.codegen.lifecycle.ApplicationWarnings.CANNOT_GUESS_ANNOTATION_MEMBER_TYPE;
 import static wtf.metio.yosql.codegen.lifecycle.ApplicationWarnings.CANNOT_GUESS_ANNOTATION_TYPE;
+import static wtf.metio.yosql.codegen.lifecycle.ApplicationWarnings.INVALID_CHAR_ANNOTATION_MEMBER;
 
 public final class DefaultAnnotations implements Annotations {
 
@@ -96,7 +97,7 @@ public final class DefaultAnnotations implements Annotations {
         try {
             final var type = ClassName.bestGuess(annotation.type());
             final var builder = AnnotationSpec.builder(type);
-            annotation.members().forEach(member -> asAnnotationMemberSpec(member)
+            annotation.members().forEach(member -> asAnnotationMemberSpec(annotation, member)
                     .ifPresent(code -> builder.addMember(member.key(), code)));
             return Optional.of(builder.build());
         } catch (final IllegalArgumentException exception) {
@@ -105,13 +106,19 @@ public final class DefaultAnnotations implements Annotations {
         }
     }
 
-    private Optional<CodeBlock> asAnnotationMemberSpec(final AnnotationMember member) {
+    private Optional<CodeBlock> asAnnotationMemberSpec(final Annotation annotation, final AnnotationMember member) {
         try {
-            final var builder = CodeBlock.builder();
             final var type = TypeGuesser.guessTypeName(member.type());
             if (TypeName.CHAR.equals(type)) {
-                builder.add("'$L'", member.value());
-            } else if (type.isPrimitive()) {
+                final var literal = CharLiterals.literal(member.value());
+                if (literal.isEmpty()) {
+                    errors.illegalArgument(messages.getMessage(INVALID_CHAR_ANNOTATION_MEMBER,
+                            annotation.type(), member.key(), member.value()));
+                }
+                return literal.map(code -> CodeBlock.of("$L", code));
+            }
+            final var builder = CodeBlock.builder();
+            if (type.isPrimitive()) {
                 builder.add("$L", member.value());
             } else {
                 builder.add("$S", member.value());

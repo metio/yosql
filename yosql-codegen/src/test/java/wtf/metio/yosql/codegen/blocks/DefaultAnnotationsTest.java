@@ -6,11 +6,17 @@
 package wtf.metio.yosql.codegen.blocks;
 
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import wtf.metio.yosql.codegen.YoSqlVersion;
 import wtf.metio.yosql.codegen.orchestration.ExecutionErrors;
 import wtf.metio.yosql.internals.testing.configs.AnnotationsConfigurations;
 import wtf.metio.yosql.models.configuration.Annotation;
 import wtf.metio.yosql.models.configuration.AnnotationMember;
+
+import java.util.stream.Stream;
 
 import static wtf.metio.yosql.codegen.logging.LoggingObjectMother.messages;
 import static wtf.metio.yosql.codegen.orchestration.OrchestrationObjectMother.executionErrors;
@@ -316,10 +322,40 @@ class DefaultAnnotationsTest {
             Assertions.assertFalse(errors.hasErrors());
         }
 
-        @Test
-        void asAnnotationSpecEscapesQuoteOfCharType() {
+        @ParameterizedTest
+        @MethodSource("charMembers")
+        void asAnnotationSpecEscapesCharType(final String value, final String expected) {
             // given
-            final var annotation = charAnnotation("'");
+            final var annotation = charAnnotation(value);
+
+            // when
+            final var spec = generator.asAnnotationSpec(annotation);
+
+            // then
+            Assertions.assertTrue(spec.isPresent());
+            Assertions.assertEquals(expected, spec.get().toString());
+            Assertions.assertFalse(errors.hasErrors());
+        }
+
+        static Stream<Arguments> charMembers() {
+            return Stream.of(
+                    Arguments.of("'", """
+                            @com.example.Annotation(test = '\\'')"""),
+                    Arguments.of("\\", """
+                            @com.example.Annotation(test = '\\\\')"""),
+                    Arguments.of("\n", """
+                            @com.example.Annotation(test = '\\n')"""),
+                    Arguments.of("\\n", """
+                            @com.example.Annotation(test = '\\n')"""),
+                    Arguments.of("\\u0027", """
+                            @com.example.Annotation(test = '\\'')"""));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"", "ab"})
+        void asAnnotationSpecRejectsInvalidCharType(final String value) {
+            // given
+            final var annotation = charAnnotation(value);
 
             // when
             final var spec = generator.asAnnotationSpec(annotation);
@@ -327,8 +363,8 @@ class DefaultAnnotationsTest {
             // then
             Assertions.assertTrue(spec.isPresent());
             Assertions.assertEquals("""
-                    @com.example.Annotation(test = '\\'')""", spec.get().toString());
-            Assertions.assertFalse(errors.hasErrors());
+                    @com.example.Annotation""", spec.get().toString());
+            Assertions.assertTrue(errors.hasErrors());
         }
 
         private static Annotation charAnnotation(final String value) {

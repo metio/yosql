@@ -31,4 +31,9 @@ public enum ApplicationWarnings {
      */
     CANNOT_GUESS_ANNOTATION_MEMBER_TYPE,
 
+    /**
+     * Signals that a char annotation member holds neither one character nor one Java escape sequence.
+     */
+    INVALID_CHAR_ANNOTATION_MEMBER,
+
 }
