@@ -126,12 +126,21 @@ public final class DefaultRepositoryNameConfigurer implements RepositoryNameConf
     /**
      * Checks a {@code repository:} entry as it was written. The base package is not part of what is
      * checked, because a statement cannot be at fault for a setting it does not make.
+     *
+     * <p>Case is part of the check because it is all that tells a package from a class once the name
+     * is one string: the generators read it back with JavaPoet's {@code ClassName.bestGuess}, which
+     * takes the first part starting with an uppercase letter for the outermost class.</p>
      */
     // visible for testing
     static void requireDeclaredJavaName(final String repository, final Path source) {
-        for (final var segment : repository.split("\\.", -1)) {
-            if (!isJavaName(segment)) {
-                throw UnusableDeclaredRepositoryNameException.inRepository(source, repository, segment);
+        final var parts = repository.split("\\.", -1);
+        for (var index = 0; index < parts.length; index++) {
+            final var part = parts[index];
+            final var isClass = index == parts.length - 1;
+            if (!isJavaName(part) || !(isClass
+                    ? Character.isUpperCase(part.codePointAt(0))
+                    : Character.isLowerCase(part.codePointAt(0)))) {
+                throw new UnusableDeclaredRepositoryNameException(source, repository, part);
             }
         }
     }
@@ -201,26 +210,10 @@ public final class DefaultRepositoryNameConfigurer implements RepositoryNameConf
             final var repositoryClass = userDefinedRepository(configuration, source)
                     .orElseGet(() -> calculateRepositoryName(source));
             final var repositoryInterface = interfaceName(repositoryClass);
-            configuration.repository().ifPresent(repository ->
-                    requireDeclaredInterfaceName(repository, repositoryInterface, source));
             logger.debug(RepositoryLifecycle.REPOSITORY_INTERFACE_RESULT, repositoryInterface);
             return Optional.of(repositoryInterface);
         }
         return Optional.empty();
-    }
-
-    /**
-     * Dropping the suffix can leave a keyword behind: {@code intRepository} is a class anyone can
-     * declare, and {@code int} is not an interface.
-     */
-    private static void requireDeclaredInterfaceName(
-            final String repository,
-            final String repositoryInterface,
-            final Path source) {
-        final var simpleName = repositoryInterface.substring(repositoryInterface.lastIndexOf('.') + 1);
-        if (!isJavaName(simpleName)) {
-            throw UnusableDeclaredRepositoryNameException.inInterface(source, repository, simpleName);
-        }
     }
 
     // visible for testing

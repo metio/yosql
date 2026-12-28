@@ -11,6 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import wtf.metio.yosql.codegen.files.FilesObjectMother;
 import wtf.metio.yosql.internals.testing.configs.LoggingConfigurations;
 import wtf.metio.yosql.internals.testing.configs.RepositoriesConfigurations;
 import wtf.metio.yosql.internals.testing.configs.SqlConfigurations;
@@ -262,6 +264,40 @@ class GeneratedRepositoryCompilesTest {
         Assertions.assertTrue(errors.isEmpty(),
                 () -> "javac rejected the repository generated for " + description + ":\n"
                         + String.join("\n", errors) + "\n\n" + source.code());
+    }
+
+    /**
+     * The generators read the repository name back into a package and a class, so a name the
+     * configurer accepts has to survive that as well as compile.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "Users", "Outer$Inner", "Repository", "Ünïcode", "var.Users", "com.example.persistence.YourRepository"})
+    @DisplayName("is declared under the name its front matter gives it")
+    void compilesUnderDeclaredName(final String declared) {
+        final var repositories = RepositoriesConfiguration.copyOf(RepositoriesConfigurations.defaults())
+                .withGenerateInterfaces(true);
+        final var configuration = FilesObjectMother.repositoryNameConfigurer(repositories).configureNames(
+                SqlConfiguration.copyOf(SqlConfigurations.sqlConfiguration()).withRepository(declared),
+                Path.of("src", "main", "yosql", "queryData.sql"));
+        final var className = configuration.repository().orElseThrow();
+        final var interfaceName = configuration.repositoryInterface().orElseThrow();
+        final var generator = DaoObjectMother.repositoryGenerator(LoggingConfigurations.defaults(), repositories);
+        final var repository = generator.generateRepositoryClass(className, statements(configuration));
+        final var declaration = generator.generateRepositoryInterface(interfaceName, statements(configuration));
+        final var errors = JavaCompilation.errorsIn(List.of(CONVERTER,
+                new JavaCompilation.Source(className, asSource(repository)),
+                new JavaCompilation.Source(interfaceName, asSource(declaration))));
+        Assertions.assertAll(
+                () -> Assertions.assertEquals(className, qualifiedName(repository)),
+                () -> Assertions.assertEquals(interfaceName, qualifiedName(declaration)),
+                () -> Assertions.assertTrue(errors.isEmpty(),
+                        () -> "javac rejected the repository generated for " + declared + ":\n"
+                                + String.join("\n", errors) + "\n\n" + asSource(repository)));
+    }
+
+    private static String qualifiedName(final PackagedTypeSpec generated) {
+        return generated.getPackageName() + "." + generated.getType().name();
     }
 
     private static JavaCompilation.Source repository(
