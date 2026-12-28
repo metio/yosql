@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import wtf.metio.yosql.codegen.YoSqlVersion;
+import wtf.metio.yosql.codegen.exceptions.CodeGenerationException;
 import wtf.metio.yosql.codegen.orchestration.ExecutionErrors;
 import wtf.metio.yosql.internals.testing.configs.AnnotationsConfigurations;
 import wtf.metio.yosql.models.configuration.Annotation;
@@ -348,7 +349,11 @@ class DefaultAnnotationsTest {
                     Arguments.of("\\n", """
                             @com.example.Annotation(test = '\\n')"""),
                     Arguments.of("\\u0027", """
-                            @com.example.Annotation(test = '\\'')"""));
+                            @com.example.Annotation(test = '\\'')"""),
+                    Arguments.of(String.valueOf((char) 0x2028), """
+                            @com.example.Annotation(test = '\\u2028')"""),
+                    Arguments.of(String.valueOf((char) 0x2029), """
+                            @com.example.Annotation(test = '\\u2029')"""));
         }
 
         @ParameterizedTest
@@ -365,6 +370,21 @@ class DefaultAnnotationsTest {
             Assertions.assertEquals("""
                     @com.example.Annotation""", spec.get().toString());
             Assertions.assertTrue(errors.hasErrors());
+        }
+
+        @Test
+        void asAnnotationSpecNamesAnnotationMemberAndValueOfInvalidCharType() {
+            // given
+            generator.asAnnotationSpec(charAnnotation("ab"));
+
+            // when
+            final var exception = Assertions.assertThrows(CodeGenerationException.class,
+                    () -> errors.codeGenerationException("failed"));
+
+            // then
+            Assertions.assertEquals(1, exception.getSuppressed().length);
+            Assertions.assertEquals("[WARN] annotation [com.example.Annotation] cannot use [ab] for its char member [test]: "
+                    + "it takes one character or one Java escape sequence", exception.getSuppressed()[0].getMessage());
         }
 
         private static Annotation charAnnotation(final String value) {
